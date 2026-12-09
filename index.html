@@ -13,9 +13,9 @@
     @media print {
       body * { visibility: hidden; }
       #view-seating, #view-seating * { visibility: visible; }
-      #view-seating { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: white; z-index: 9999; }
+      #view-seating { position: absolute; left: 0; top: 0; width: 100%; height: auto !important; overflow: visible !important; background: white; z-index: 9999; }
       .no-print { display: none !important; }
-      #printableSeating { padding: 0; }
+      #printableSeating { padding: 0; overflow: visible !important; }
       .page-break-avoid { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
@@ -68,7 +68,7 @@
        <button onclick="closeEventModal()" class="text-gray-500 font-bold px-2 py-1 flex items-center gap-1"><svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg> 返回</button>
        <span id="modalTarget" class="bg-red-100 text-red-800 text-xs font-bold px-3 py-1 rounded-full">限定身分</span>
     </div>
-    <div class="flex-1 overflow-y-auto p-0 pb-24">
+    <div class="flex-1 overflow-y-auto p-0 pb-28">
       <div id="modalImageContainer" class="w-full flex overflow-x-auto snap-x hidden bg-gray-900 shrink-0 p-3 gap-3"></div>
       <div class="p-5 bg-white mb-2 shadow-sm">
         <h2 id="modalTitle" class="text-2xl font-black mb-4 text-gray-900 leading-tight">活動標題</h2>
@@ -79,6 +79,17 @@
           <p class="flex items-center gap-2 text-red-600 font-bold bg-red-50 p-2 rounded-lg">⏳ <span id="modalDeadlineLabel">截止日期：</span><span id="modalDeadline"></span></p>
         </div>
         <div id="modalContent" class="text-gray-700 text-sm whitespace-pre-wrap leading-relaxed"></div>
+      </div>
+
+      <!-- 🌟 新增：聚餐活動專屬桌次查詢區塊（自動帶出本人桌次 + 僅限參與名單即時搜尋） -->
+      <div id="modalSeatingLookupSection" class="hidden mx-4 mb-4 bg-white p-5 rounded-2xl border border-purple-100 shadow-sm space-y-4">
+        <h3 class="text-base font-black text-purple-900 flex items-center gap-2">🍽️ 聚餐桌次查詢</h3>
+        <div id="modalMySeatBox" class="hidden bg-purple-50 border border-purple-200 rounded-xl p-4"></div>
+        <div>
+          <label class="block text-xs font-bold text-gray-500 mb-1.5">🔍 查詢自己或貴賓桌次（僅顯示本場名單）</label>
+          <input type="text" id="modalSeatSearchInput" oninput="filterModalSeating(this.value)" placeholder="輸入姓名關鍵字..." class="w-full border-2 border-gray-200 bg-gray-50 p-3 rounded-xl outline-none focus:bg-white focus:border-purple-500 transition font-bold text-sm text-gray-800">
+          <div id="modalSeatSearchResults" class="mt-2 space-y-2 max-h-56 overflow-y-auto"></div>
+        </div>
       </div>
       
       <div id="eventExtraInputs" class="mb-4 mx-4 space-y-4 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
@@ -211,27 +222,41 @@
       <div id="eventsListContainer" class="space-y-5 pb-4"></div>
     </div>
 
-    <!-- 視圖 4：報到 -->
-    <div id="view-checkin" class="view-section hidden">
-      <div class="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm text-center flex flex-col items-center justify-center min-h-[50vh]">
-        <div class="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center text-4xl mb-4">✅</div>
-        <h2 class="text-2xl font-black mb-6 text-gray-800">快速活動報到</h2>
-        <button class="w-full bg-green-500 hover:bg-green-600 transition text-white py-5 rounded-2xl shadow-[0_8px_0_0_#16a34a] active:translate-y-2 active:shadow-none font-black text-2xl tracking-widest">掃描報到</button>
+    <!-- 視圖 4：報到與現場桌次速查 -->
+    <div id="view-checkin" class="view-section hidden space-y-4">
+      <div class="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
+        <div class="flex justify-between items-center mb-4">
+          <h2 class="text-xl font-black text-blue-900 flex items-center gap-2">🍽️ 現場桌次速查</h2>
+          <button onclick="initCheckinTab(true)" class="text-xs bg-gray-100 text-gray-600 px-3 py-1.5 rounded-full font-bold hover:bg-gray-200 transition">🔄 重整</button>
+        </div>
+        <div class="mb-4">
+          <label class="block text-xs font-bold text-gray-500 mb-1">選擇聚餐活動</label>
+          <select id="checkinEventSelect" onchange="onCheckinEventChange()" class="w-full border-2 border-gray-200 bg-gray-50 p-3 rounded-xl outline-none focus:bg-white focus:border-blue-500 font-bold text-sm text-gray-800"></select>
+        </div>
+        <div id="checkinMySeatBox" class="hidden bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4"></div>
+        <div>
+          <label class="block text-xs font-bold text-gray-500 mb-1.5">🔍 搜尋姓名查桌次（免登入／工作人員適用，僅限本場名單）</label>
+          <input type="text" id="checkinSeatSearchInput" oninput="filterCheckinSeating(this.value)" placeholder="輸入姓名關鍵字即時顯示..." class="w-full border-2 border-gray-200 bg-gray-50 p-3 rounded-xl outline-none focus:bg-white focus:border-blue-500 transition font-bold text-sm text-gray-800">
+          <div id="checkinSeatSearchResults" class="mt-3 space-y-2 max-h-72 overflow-y-auto"></div>
+        </div>
       </div>
     </div>
   </div>
 
-  <div id="view-seating" class="view-section hidden w-full bg-white min-h-screen z-50 fixed top-0 left-0 overflow-y-auto pb-20">
-    <div class="sticky top-0 bg-white border-b shadow-sm p-3 flex justify-between items-center no-print">
-      <button onclick="closeSeatingManager()" class="text-gray-500 font-bold px-3 py-1">🔙 返回</button><h2 class="font-bold text-lg text-blue-900 truncate" id="seatingEventTitle">桌次安排</h2><button onclick="saveSeatingToServer()" id="saveSeatingBtn" class="bg-blue-600 text-white px-4 py-1 rounded shadow text-sm font-bold">💾 儲存</button>
+  <!-- 🌟 修復：鎖定視窗高度 (inset-0 h-[100dvh] z-[60] flex flex-col overflow-hidden)，徹底解決手機滑不動與底部遮擋 -->
+  <div id="view-seating" class="view-section hidden fixed inset-0 h-[100dvh] w-full bg-white z-[60] flex flex-col overflow-hidden">
+    <div class="bg-white border-b shadow-sm p-3 flex items-center justify-between gap-2 shrink-0 no-print">
+      <button onclick="closeSeatingManager()" class="text-gray-600 font-bold px-3 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 whitespace-nowrap shrink-0 text-sm">🔙 返回</button>
+      <h2 class="font-bold text-base text-blue-900 truncate flex-1 text-center" id="seatingEventTitle">桌次安排</h2>
+      <button onclick="saveSeatingToServer()" id="saveSeatingBtn" class="bg-blue-600 text-white px-4 py-2 rounded-lg shadow text-sm font-bold whitespace-nowrap shrink-0 hover:bg-blue-700">💾 儲存</button>
     </div>
-    <div class="p-4 bg-gray-50 flex gap-2 overflow-x-auto no-print">
-      <button onclick="addTable('main', 15)" class="shrink-0 bg-purple-100 border border-purple-300 text-purple-800 px-3 py-2 rounded text-sm font-bold">+ 主桌(15人)</button>
-      <button onclick="addTable('main', 16)" class="shrink-0 bg-purple-100 border border-purple-300 text-purple-800 px-3 py-2 rounded text-sm font-bold">+ 主桌(16人)</button>
-      <button onclick="addTable('normal', 10)" class="shrink-0 bg-white border border-gray-300 text-gray-700 px-3 py-2 rounded text-sm font-bold">+ 一般桌(10人)</button>
-      <button onclick="window.print()" class="shrink-0 bg-green-600 text-white px-3 py-2 rounded text-sm font-bold ml-auto">🖨️ 列印</button>
+    <div class="p-3 bg-gray-50 border-b flex gap-2 overflow-x-auto no-scrollbar shrink-0 no-print">
+      <button onclick="addTable('main', 15)" class="shrink-0 whitespace-nowrap bg-purple-100 border border-purple-300 text-purple-800 px-3 py-2 rounded-lg text-sm font-bold">+ 主桌(15人)</button>
+      <button onclick="addTable('main', 16)" class="shrink-0 whitespace-nowrap bg-purple-100 border border-purple-300 text-purple-800 px-3 py-2 rounded-lg text-sm font-bold">+ 主桌(16人)</button>
+      <button onclick="addTable('normal', 10)" class="shrink-0 whitespace-nowrap bg-white border border-gray-300 text-gray-700 px-3 py-2 rounded-lg text-sm font-bold">+ 一般桌(10人)</button>
+      <button onclick="window.print()" class="shrink-0 whitespace-nowrap bg-green-600 text-white px-3 py-2 rounded-lg text-sm font-bold ml-auto">🖨️ 列印</button>
     </div>
-    <div id="printableSeating" class="p-4 space-y-6"></div>
+    <div id="printableSeating" class="flex-1 overflow-y-auto overscroll-contain p-4 pb-24 space-y-6"></div>
   </div>
 
   <datalist id="memberDatalist"></datalist>
@@ -251,12 +276,12 @@
     </button>
   </nav>
 
-  <!-- 🌟 強制推進版號至 v=23.0 載入網址直達分頁功能 -->
-  <script src="config.js?v=23.0"></script>
-  <script src="auth_guard.js?v=23.0"></script>
-  <script src="member.js?v=23.0"></script>
-  <script src="admin.js?v=23.0"></script>
-  <script src="event.js?v=23.0"></script>
-  <script src="main.js?v=23.0"></script>
+  <!-- 🌟 強制推進版號至 v=24.0 -->
+  <script src="config.js?v=24.0"></script>
+  <script src="auth_guard.js?v=24.0"></script>
+  <script src="member.js?v=24.0"></script>
+  <script src="admin.js?v=24.0"></script>
+  <script src="event.js?v=24.0"></script>
+  <script src="main.js?v=24.0"></script>
 </body>
 </html>
