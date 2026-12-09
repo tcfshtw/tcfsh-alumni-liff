@@ -1,4 +1,15 @@
-// 檔案：event.js (v22.0 完整呈現不裁切圖片版，保留所有既有功能)
+// 檔案：event.js (v24.0 聚餐自動帶出桌次 + 僅限參與名單即時搜尋 + 現場報到速查)
+
+// 🛡️ 基礎資安防護：HTML 字元跳脫，防止 XSS 攻擊
+function escapeHtml(str) {
+  if (str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function toggleRoleInput() {
   const role = document.getElementById('evRole').value;
@@ -303,6 +314,81 @@ function checkEligibility(targetRole, targetCohortStr) {
   return false;
 }
 
+// 🌟 解析聚餐活動的桌次名單（嚴格只取出有填寫姓名的實際參與者）
+function extractSeatingEntries(extraData) {
+  let entries = [];
+  if (!extraData) return entries;
+  try {
+    const tables = JSON.parse(extraData);
+    if (!Array.isArray(tables)) return entries;
+    tables.forEach(t => {
+      if (t && Array.isArray(t.guests)) {
+        t.guests.forEach((g, idx) => {
+          const cleanName = g ? String(g).trim() : '';
+          if (cleanName) {
+            entries.push({
+              name: cleanName,
+              tableName: t.name || '未命名桌',
+              seatNum: idx + 1
+            });
+          }
+        });
+      }
+    });
+  } catch(e) {}
+  return entries;
+}
+
+// 🌟 渲染本人座位卡片（自動比對已登入會員姓名）
+function renderMySeatCard(boxEl, entries) {
+  if (!boxEl) return;
+  const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
+  if (!myName || entries.length === 0) {
+    boxEl.classList.add('hidden');
+    boxEl.innerHTML = '';
+    return;
+  }
+
+  const matched = entries.filter(e => e.name.includes(myName) || myName.includes(e.name));
+  if (matched.length > 0) {
+    const seatsHtml = matched.map(m => `
+      <div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-purple-100 shadow-sm mt-2">
+        <span class="font-bold text-gray-800 text-sm">${escapeHtml(m.name)}</span>
+        <span class="bg-purple-600 text-white text-xs font-black px-3 py-1 rounded-full">${escapeHtml(m.tableName)} 第 ${m.seatNum} 號</span>
+      </div>
+    `).join('');
+    boxEl.innerHTML = `
+      <div class="text-xs font-bold text-purple-800">🎉 系統已自動為您找到座位：</div>
+      ${seatsHtml}
+    `;
+    boxEl.classList.remove('hidden');
+  } else {
+    boxEl.classList.add('hidden');
+    boxEl.innerHTML = '';
+  }
+}
+
+// 🌟 共用即時搜尋渲染器（僅顯示本場參與名單，絕不亂跳）
+function renderSeatSearchResults(containerEl, entries, keyword) {
+  if (!containerEl) return;
+  const q = keyword ? keyword.trim().toLowerCase() : '';
+  if (!q) {
+    containerEl.innerHTML = '';
+    return;
+  }
+  const matches = entries.filter(e => e.name.toLowerCase().includes(q) || e.tableName.toLowerCase().includes(q));
+  if (matches.length === 0) {
+    containerEl.innerHTML = `<p class="text-xs text-gray-400 text-center py-2">查無符合「${escapeHtml(keyword.trim())}」的本場名單</p>`;
+    return;
+  }
+  containerEl.innerHTML = matches.map(m => `
+    <div class="flex items-center justify-between bg-gray-50 px-3 py-2.5 rounded-xl border border-gray-200">
+      <span class="font-bold text-gray-800 text-sm">${escapeHtml(m.name)}</span>
+      <span class="bg-blue-700 text-white text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">${escapeHtml(m.tableName)}・第 ${m.seatNum} 號</span>
+    </div>
+  `).join('');
+}
+
 async function loadEvents() {
   const container = document.getElementById('eventsListContainer'); container.innerHTML = '<p class="text-center text-gray-500 py-4">同步中...</p>';
   try {
@@ -323,9 +409,8 @@ async function loadEvents() {
         const coverImgRaw = urlArray.length > 0 && urlArray[0] !== "" ? urlArray[0] : "";
         const coverImg = getDriveThumbnailUrl(coverImgRaw);
         
-        // 🌟 優化：完整顯示整張圖片不裁切，文字移至下方不遮擋畫面
         const coverHtml = coverImg 
-          ? `<div class="w-full bg-gray-100 flex justify-center items-center"><img src="${coverImg}" class="w-full h-auto block object-contain" alt="${evt.title || '活動圖片'}"></div>`
+          ? `<div class="w-full bg-gray-100 flex justify-center items-center"><img src="${coverImg}" class="w-full h-auto block object-contain" alt="${escapeHtml(evt.title || '活動圖片')}"></div>`
           : `<div class="h-16 w-full bg-gradient-to-r from-blue-900 to-blue-700"></div>`;
         
         let statusHtml = '';
@@ -345,10 +430,10 @@ async function loadEvents() {
           <div onclick="openEventDetail('${evt.id}', ${isEligible})" class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden cursor-pointer transform transition active:scale-95 mb-4 relative">
             ${coverHtml}
             <div class="p-4">
-              <span class="inline-block bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5">${evt.type || '活動'} | 限：${evt.targetRoles || '無'}</span>
-              <h3 class="text-gray-900 font-bold text-lg leading-snug mb-2">${evt.title || '未命名'}</h3>
+              <span class="inline-block bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5">${escapeHtml(evt.type || '活動')} | 限：${escapeHtml(evt.targetRoles || '無')}</span>
+              <h3 class="text-gray-900 font-bold text-lg leading-snug mb-2">${escapeHtml(evt.title || '未命名')}</h3>
               <div class="flex justify-between items-center pt-2 border-t border-gray-100">
-                <span class="text-xs text-gray-500">🕒 ${String(evt.date || '').replace('T', ' ')}</span>
+                <span class="text-xs text-gray-500">🕒 ${escapeHtml(String(evt.date || '').replace('T', ' '))}</span>
                 ${statusHtml}
               </div>
             </div>
@@ -359,6 +444,11 @@ async function loadEvents() {
 }
 
 let activeEventContext = null;
+let activeModalSeatingEntries = [];
+
+function filterModalSeating(keyword) {
+  renderSeatSearchResults(document.getElementById('modalSeatSearchResults'), activeModalSeatingEntries, keyword);
+}
 
 function openEventDetail(eventId, isEligible) {
   try {
@@ -380,7 +470,6 @@ function openEventDetail(eventId, isEligible) {
     document.getElementById('modalDeadline').innerText = evt.deadline ? String(evt.deadline).replace('T', ' ') : '無限制';
     document.getElementById('modalContent').innerText = evt.content || '';
     
-    // 🌟 優化：詳情頁主視覺改用 img + object-contain，完整呈現整張圖片
     const imgBox = document.getElementById('modalImageContainer'); imgBox.innerHTML = "";
     const urlArray = evt.imageUrls ? String(evt.imageUrls).split(',').filter(u => u !== "") : [];
     if (urlArray.length > 0) {
@@ -390,6 +479,26 @@ function openEventDetail(eventId, isEligible) {
         imgBox.innerHTML += `<img src="${thumbUrl}" class="w-full h-auto max-h-[70vh] object-contain flex-shrink-0 snap-center cursor-pointer shadow-sm rounded bg-black/20" onclick="window.open('${url}', '_blank')">`; 
       });
     } else { imgBox.classList.add('hidden'); }
+
+    // 🌟 聚餐活動桌次查詢區塊初始化
+    const seatingLookupSection = document.getElementById('modalSeatingLookupSection');
+    const modalSeatSearchInput = document.getElementById('modalSeatSearchInput');
+    const modalSeatSearchResults = document.getElementById('modalSeatSearchResults');
+    activeModalSeatingEntries = [];
+    if (modalSeatSearchInput) modalSeatSearchInput.value = '';
+    if (modalSeatSearchResults) modalSeatSearchResults.innerHTML = '';
+
+    if (safeType.includes('聚餐')) {
+      activeModalSeatingEntries = extractSeatingEntries(evt.extraData);
+      if (activeModalSeatingEntries.length > 0) {
+        seatingLookupSection.classList.remove('hidden');
+        renderMySeatCard(document.getElementById('modalMySeatBox'), activeModalSeatingEntries);
+      } else {
+        seatingLookupSection.classList.add('hidden');
+      }
+    } else {
+      seatingLookupSection.classList.add('hidden');
+    }
     
     const voteSection = document.getElementById('modalVotingSection');
     const voteList = document.getElementById('votingOptionsList');
@@ -421,15 +530,15 @@ function openEventDetail(eventId, isEligible) {
           
           answersHtml += `
             <label class="relative block cursor-pointer group mb-3">
-              <input type="radio" name="voteOption_legacy" value="${opt.title || '選項'}" class="peer sr-only">
+              <input type="radio" name="voteOption_legacy" value="${escapeHtml(opt.title || '選項')}" class="peer sr-only">
               <div class="rounded-xl border-2 border-gray-100 bg-white p-3 transition-all peer-checked:border-purple-600 peer-checked:bg-purple-50 flex items-center justify-between shadow-sm hover:border-purple-200">
                 <div class="flex items-center">
                     <div class="w-5 h-5 rounded-full border-2 border-gray-300 flex items-center justify-center mr-3 peer-checked:border-purple-600 transition-colors">
                       <div class="w-2.5 h-2.5 bg-purple-600 rounded-full scale-0 peer-checked:scale-100 transition-transform duration-200"></div>
                     </div>
                     <div>
-                        <div class="text-gray-700 font-bold text-sm peer-checked:text-purple-900">${opt.title || '未命名選項'}</div>
-                        <div class="text-xs text-gray-500">${opt.desc || ''}</div>
+                        <div class="text-gray-700 font-bold text-sm peer-checked:text-purple-900">${escapeHtml(opt.title || '未命名選項')}</div>
+                        <div class="text-xs text-gray-500">${escapeHtml(opt.desc || '')}</div>
                     </div>
                 </div>
                 ${imgHtml}
@@ -445,12 +554,11 @@ function openEventDetail(eventId, isEligible) {
         options.forEach((opt, idx) => {
           if(typeof opt !== 'object') return;
           const thumbOptUrl = opt.imgUrl ? getDriveThumbnailUrl(opt.imgUrl) : '';
-          // 🌟 優化：問卷題目圖片完整顯示不裁切
           const imgHtml = thumbOptUrl ? `<img src="${thumbOptUrl}" class="w-full h-auto max-h-80 object-contain bg-gray-50 rounded-lg mt-2 mb-4 cursor-pointer shadow-sm border border-gray-200" onclick="window.open('${opt.imgUrl}', '_blank'); event.preventDefault();">` : '';
           
           let answersHtml = '';
           if (opt.qType === 'text') {
-            answersHtml = `<input type="text" name="voteOption_${idx}" data-title="${opt.title || '簡答題'}" class="w-full border-b-2 border-gray-300 p-2 outline-none text-gray-800 focus:border-purple-600 transition bg-transparent" placeholder="您的回答">`;
+            answersHtml = `<input type="text" name="voteOption_${idx}" data-title="${escapeHtml(opt.title || '簡答題')}" class="w-full border-b-2 border-gray-300 p-2 outline-none text-gray-800 focus:border-purple-600 transition bg-transparent" placeholder="您的回答">`;
           } else {
             const ansArray = Array.isArray(opt.answers) ? opt.answers : [];
             const isCheckbox = (opt.qType === 'checkbox');
@@ -473,10 +581,10 @@ function openEventDetail(eventId, isEligible) {
                
                answersHtml += `
                  <label class="relative block cursor-pointer group mb-3">
-                   <input type="${inputType}" name="voteOption_${idx}" value="${ans}" class="peer sr-only">
+                   <input type="${inputType}" name="voteOption_${idx}" value="${escapeHtml(ans)}" class="peer sr-only">
                    <div class="rounded-xl border-2 border-gray-100 bg-white p-3 transition-all duration-300 peer-checked:border-purple-600 peer-checked:bg-purple-50 peer-checked:shadow-sm hover:border-purple-200 flex items-center">
                      ${indicatorHtml}
-                     <span class="text-gray-700 font-bold text-sm peer-checked:text-purple-900 transition-colors">${ans}</span>
+                     <span class="text-gray-700 font-bold text-sm peer-checked:text-purple-900 transition-colors">${escapeHtml(ans)}</span>
                    </div>
                  </label>`;
             });
@@ -484,8 +592,8 @@ function openEventDetail(eventId, isEligible) {
 
           voteList.innerHTML += `
             <div class="p-5 border border-gray-100 rounded-2xl mb-5 bg-white shadow-sm">
-              <div class="font-bold text-gray-800 text-lg mb-1 leading-tight"><span class="text-purple-600 mr-1">${idx+1}.</span> ${opt.title || '未命名題目'}</div>
-              ${opt.desc ? `<div class="text-xs text-gray-500 mb-3">${opt.desc}</div>` : ''}
+              <div class="font-bold text-gray-800 text-lg mb-1 leading-tight"><span class="text-purple-600 mr-1">${idx+1}.</span> ${escapeHtml(opt.title || '未命名題目')}</div>
+              ${opt.desc ? `<div class="text-xs text-gray-500 mb-3">${escapeHtml(opt.desc)}</div>` : ''}
               ${imgHtml}
               <div class="mt-4">${answersHtml}</div>
             </div>`;
@@ -523,6 +631,67 @@ function openEventDetail(eventId, isEligible) {
 }
 
 function closeEventModal() { document.getElementById('eventModal').classList.add('hidden'); activeEventContext = null; }
+
+// 🌟 活動報到頁：現場桌次速查引擎
+let checkinSeatingEntries = [];
+
+async function initCheckinTab(forceReload = false) {
+  const selectEl = document.getElementById('checkinEventSelect');
+  const mySeatBox = document.getElementById('checkinMySeatBox');
+  const resultsEl = document.getElementById('checkinSeatSearchResults');
+  const inputEl = document.getElementById('checkinSeatSearchInput');
+  if (!selectEl) return;
+
+  if (forceReload || !window.allEvents || window.allEvents.length === 0) {
+    selectEl.innerHTML = '<option value="">載入聚餐活動中...</option>';
+    try {
+      const res = await fetch(GAS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        redirect: 'follow',
+        body: JSON.stringify({ action: 'getEvents', callerId: currentUserLineId })
+      });
+      const result = await res.json();
+      if (result.status === 'success') window.allEvents = result.events;
+    } catch(e) {}
+  }
+
+  const diningEvents = (window.allEvents || []).filter(e => String(e.type || '').includes('聚餐'));
+  if (diningEvents.length === 0) {
+    selectEl.innerHTML = '<option value="">目前尚無聚餐活動</option>';
+    checkinSeatingEntries = [];
+    if (mySeatBox) mySeatBox.classList.add('hidden');
+    if (resultsEl) resultsEl.innerHTML = '';
+    return;
+  }
+
+  selectEl.innerHTML = diningEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split('T')[0])})</option>`).join('');
+  if (inputEl) inputEl.value = '';
+  onCheckinEventChange();
+}
+
+function onCheckinEventChange() {
+  const selectEl = document.getElementById('checkinEventSelect');
+  const mySeatBox = document.getElementById('checkinMySeatBox');
+  const resultsEl = document.getElementById('checkinSeatSearchResults');
+  const inputEl = document.getElementById('checkinSeatSearchInput');
+  if (!selectEl) return;
+
+  const evt = (window.allEvents || []).find(e => e.id === selectEl.value);
+  checkinSeatingEntries = evt ? extractSeatingEntries(evt.extraData) : [];
+  renderMySeatCard(mySeatBox, checkinSeatingEntries);
+  if (inputEl && inputEl.value.trim()) {
+    renderSeatSearchResults(resultsEl, checkinSeatingEntries, inputEl.value);
+  } else if (resultsEl) {
+    resultsEl.innerHTML = checkinSeatingEntries.length === 0
+      ? '<p class="text-xs text-gray-400 text-center py-2">本場活動尚未公布桌次名單</p>'
+      : '';
+  }
+}
+
+function filterCheckinSeating(keyword) {
+  renderSeatSearchResults(document.getElementById('checkinSeatSearchResults'), checkinSeatingEntries, keyword);
+}
 
 async function submitUserAction() {
   if(!activeEventContext) return;
