@@ -1,12 +1,10 @@
 // 檔案：main.js
-// 說明：負責系統初始化與分頁切換，管理員驗證已完全交由 auth_guard.js 獨立處理 (v23.0 支援網址參數直達分頁)
+// 說明：負責系統初始化與分頁切換，管理員驗證已完全交由 auth_guard.js 獨立處理 (v24.0 支援報到頁桌次速查)
 
-// 🌟 讀取網址參數，決定進入系統時要打開哪一個分頁
 function getInitialTab() {
   const urlParams = new URLSearchParams(window.location.search);
   let tabParam = urlParams.get('tab');
 
-  // 雙重防護：若 LINE LIFF 登入跳轉將參數包在 liff.state 內，也能精準抓出
   if (!tabParam && urlParams.get('liff.state')) {
     const liffState = urlParams.get('liff.state');
     const stateQuery = liffState.includes('?') ? liffState.split('?')[1] : liffState;
@@ -14,7 +12,6 @@ function getInitialTab() {
     tabParam = stateParams.get('tab');
   }
 
-  // 只允許跳轉到合法的公開分頁，若無參數則預設回 'profile'
   const allowedTabs = ['profile', 'checkin', 'events'];
   if (tabParam && allowedTabs.includes(tabParam)) {
     return tabParam;
@@ -46,10 +43,8 @@ async function checkUserData(lineId) {
       renderMemberCard(result.profile); 
     }
     
-    // 🌟 依據網址參數自動切換分頁（預設為 profile，帶 ?tab=events 則直達活動總覽）
     switchTab(getInitialTab()); 
     
-    // 🌟 交由獨立守衛模組 auth_guard.js 處理管理員入口顯示狀態
     if (typeof applyAdminGuardStatus === 'function') {
       applyAdminGuardStatus(result, lineId);
     }
@@ -58,7 +53,6 @@ async function checkUserData(lineId) {
     document.getElementById('loadingView').classList.add('hidden'); 
     switchTab('profile'); 
     
-    // 🌟 離線/異常時，依然交由獨立守衛模組維持管理員通道開啟
     if (typeof applyAdminGuardStatus === 'function') {
       applyAdminGuardStatus(null, lineId);
     }
@@ -77,6 +71,7 @@ function switchTab(tabName) {
     if(btn) btn.classList.replace(id === tabName || (id === 'profile' && tabName === 'admin') ? 'text-gray-400' : 'text-blue-700', id === tabName || (id === 'profile' && tabName === 'admin') ? 'text-blue-700' : 'text-gray-400'); 
   });
   if (tabName === 'events' && typeof loadEvents === 'function') loadEvents(); 
+  if (tabName === 'checkin' && typeof initCheckinTab === 'function') initCheckinTab();
   if (tabName === 'admin' && typeof loadAdminEvents === 'function') loadAdminEvents(); 
 }
 
