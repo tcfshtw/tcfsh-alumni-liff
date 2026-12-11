@@ -1,4 +1,4 @@
-// 檔案：admin.js (修復桌次點選觸控競爭 + 補回單席清除 X 鈕 + 榮譽理事長正名)
+// 檔案：admin.js (修復下拉選單卡住 + 調整左選單/中素童/最右叉叉佈局 + 資料庫工具折疊控制)
 
 function formatDateForInput(rawVal) {
   if (!rawVal) return '';
@@ -11,6 +11,20 @@ function formatDateForInput(rawVal) {
     }
   }
   return str.replace(/\//g, '-').replace(' ', 'T').slice(0, 16);
+}
+
+// 🌟 折疊／展開後台底部的「理監事 Excel 匯入與資料衝突管理」
+function toggleAdminDataTools() {
+  const body = document.getElementById('adminDataToolsBody');
+  const icon = document.getElementById('adminDataToolsIcon');
+  if (!body) return;
+  if (body.classList.contains('hidden')) {
+    body.classList.remove('hidden');
+    if (icon) icon.innerText = '▲ 收合';
+  } else {
+    body.classList.add('hidden');
+    if (icon) icon.innerText = '▼ 展開';
+  }
 }
 
 async function claimAdmin() {
@@ -535,6 +549,7 @@ let currentSeatingEventTitle = "";
 let seatingData = [];
 let sortedSeatingMembers = [];
 let isLoadingSeatingMembers = false;
+let seatingLoadError = "";
 let isSeatImeComposing = false;
 let isSelectingSeatMember = false;
 let activeDropdownContext = { tableId: '', seatIndex: -1, matches: [] };
@@ -597,7 +612,6 @@ function toggleSeatNote(tableId, seatIndex, tag) {
   renderSeatingGrid();
 }
 
-// 🌟 一鍵清除該席姓名與特殊標記
 function clearSeatGuest(tableId, seatIndex) {
   const table = seatingData.find(t => t.id === tableId);
   if (!table) return;
@@ -641,12 +655,12 @@ function getOrCreateSeatDropdown() {
   if (!dd) {
     dd = document.createElement('div');
     dd.id = 'customSeatDropdown';
-    dd.className = 'fixed z-[80] hidden bg-white border border-[#DFD5C5] rounded-2xl shadow-2xl max-h-60 overflow-y-auto divide-y divide-[#F0EAE0]';
+    dd.className = 'fixed z-[90] hidden bg-white border border-[#C8A96E] rounded-2xl shadow-2xl max-h-64 overflow-y-auto divide-y divide-[#F0EAE0]';
     document.body.appendChild(dd);
 
-    document.addEventListener('pointerdown', (e) => {
+    document.addEventListener('click', (e) => {
       if (!e.target.closest('#customSeatDropdown') && !e.target.closest('.seat-input-wrap')) {
-        dd.classList.add('hidden');
+        hideSeatDropdown();
       }
     });
   }
@@ -656,17 +670,18 @@ function getOrCreateSeatDropdown() {
 function hideSeatDropdown() {
   const dd = document.getElementById('customSeatDropdown');
   if (dd) dd.classList.add('hidden');
+  activeDropdownContext = { tableId: '', seatIndex: -1, matches: [] };
 }
 
-function positionSeatDropdown(dd, inputEl) {
-  const rect = inputEl.getBoundingClientRect();
+function positionSeatDropdown(dd, anchorEl) {
+  const rect = anchorEl.getBoundingClientRect();
   const spaceBelow = window.innerHeight - rect.bottom;
-  const maxW = Math.max(rect.width + 44, 270);
-  const leftPos = Math.min(rect.left, window.innerWidth - maxW - 12);
+  const maxW = Math.min(Math.max(rect.width, 280), window.innerWidth - 20);
+  const leftPos = Math.min(Math.max(10, rect.left), window.innerWidth - maxW - 10);
 
   dd.style.width = `${maxW}px`;
-  dd.style.left = `${Math.max(8, leftPos)}px`;
-  if (spaceBelow < 220 && rect.top > 240) {
+  dd.style.left = `${leftPos}px`;
+  if (spaceBelow < 240 && rect.top > 260) {
     dd.style.top = 'auto';
     dd.style.bottom = `${window.innerHeight - rect.top + 6}px`;
   } else {
@@ -675,20 +690,29 @@ function positionSeatDropdown(dd, inputEl) {
   }
 }
 
-function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false) {
+async function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false) {
   const dd = getOrCreateSeatDropdown();
+  const rowEl = inputEl.closest('.seat-input-wrap') || inputEl;
   const keyword = forceAll ? '' : (inputEl.value || '').trim().toLowerCase();
 
   if (!forceAll && keyword.length === 0) {
-    dd.classList.add('hidden');
+    hideSeatDropdown();
     return;
   }
 
-  if (sortedSeatingMembers.length === 0 && isLoadingSeatingMembers) {
-    positionSeatDropdown(dd, inputEl);
-    dd.innerHTML = `<div class="px-4 py-3 text-xs font-bold text-[#8C7E6A] text-center">載入排序名單中，請稍候...</div>`;
+  // 🌟 若尚未取得名單，先顯示載入提示並主動向後端拉取，避免點擊時無反應卡住
+  if (sortedSeatingMembers.length === 0) {
+    activeDropdownContext = { tableId: tableId, seatIndex: seatIndex, matches: [] };
+    positionSeatDropdown(dd, rowEl);
+    dd.innerHTML = `<div class="px-4 py-3.5 text-xs font-bold text-[#8C7E6A] text-center">⏳ 正在載入排序名單，請稍候...</div>`;
     dd.classList.remove('hidden');
-    return;
+
+    await fetchSortedSeatingMembers();
+
+    if (sortedSeatingMembers.length === 0) {
+      dd.innerHTML = `<div class="px-4 py-3.5 text-xs font-bold text-rose-600 text-center">${escapeHtml(seatingLoadError || '目前尚無可選會員名單，請先至後台匯入或建檔')}</div>`;
+      return;
+    }
   }
 
   let matches = sortedSeatingMembers;
@@ -700,13 +724,19 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
   }
 
   if (matches.length === 0) {
-    dd.classList.add('hidden');
+    if (forceAll) {
+      positionSeatDropdown(dd, rowEl);
+      dd.innerHTML = `<div class="px-4 py-3 text-xs text-[#8C7E6A] text-center">目前無可選名單</div>`;
+      dd.classList.remove('hidden');
+    } else {
+      hideSeatDropdown();
+    }
     return;
   }
 
   const sliced = matches.slice(0, 60);
   activeDropdownContext = { tableId: tableId, seatIndex: seatIndex, matches: sliced };
-  positionSeatDropdown(dd, inputEl);
+  positionSeatDropdown(dd, rowEl);
 
   const getRoleBadge = (role) => {
     const cleanRole = role === '名譽理事長' ? '榮譽理事長' : role;
@@ -722,9 +752,8 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
     return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">${escapeHtml(cleanRole)}</span>`;
   };
 
-  // 🌟 使用 onpointerdown / onmousedown 阻止輸入框提前失焦，並透過索引精準套用完整姓名與職務
   dd.innerHTML = sliced.map((m, idx) => `
-    <div onpointerdown="event.preventDefault(); selectSeatMemberByIdx(${idx});" onmousedown="event.preventDefault()" onclick="selectSeatMemberByIdx(${idx})" class="px-3.5 py-2.5 hover:bg-[#FAF8F5] active:bg-[#F0EAE0] cursor-pointer flex items-center justify-between gap-2 select-none">
+    <div onclick="event.stopPropagation(); selectSeatMemberByIdx(${idx})" class="px-3.5 py-3 hover:bg-[#FAF8F5] active:bg-[#EFE9DF] cursor-pointer flex items-center justify-between gap-2 select-none">
       <span class="text-sm font-bold text-[#1B2A4A] truncate">${escapeHtml(m.display)}</span>
       ${getRoleBadge(m.role)}
     </div>
@@ -733,7 +762,6 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
   dd.classList.remove('hidden');
 }
 
-// 🌟 核心修復：透過鎖定狀態與索引寫入完整「姓名 (職務・屆數)」，不再被 blur 覆寫回姓氏
 function selectSeatMemberByIdx(idx) {
   if (isSelectingSeatMember) return;
   const { tableId, seatIndex, matches } = activeDropdownContext;
@@ -751,7 +779,7 @@ function selectSeatMemberByIdx(idx) {
     hideSeatDropdown();
     renderSeatingGrid();
   } finally {
-    setTimeout(() => { isSelectingSeatMember = false; }, 120);
+    setTimeout(() => { isSelectingSeatMember = false; }, 220);
   }
 }
 
@@ -762,21 +790,34 @@ function handleSeatInput(inputEl, tableId, seatIndex) {
   showSeatDropdownForInput(inputEl, tableId, seatIndex, false);
 }
 
+// 🌟 延遲 180ms 處理失焦，確保手機點選選單項目時不會被 blur 搶先覆蓋
 function handleSeatBlur(inputEl, tableId, seatIndex) {
-  if (isSelectingSeatMember) return;
-  const val = inputEl.value;
-  if (val.trim() && !checkDuplicateSeatGuest(tableId, seatIndex, val)) {
-    inputEl.value = '';
-    updateGuestName(tableId, seatIndex, '');
-    renderSeatingGrid();
-  } else {
-    updateGuestName(tableId, seatIndex, val);
-    // 僅在狀態有變化（例如從空白變成有輸入名字，需要顯示清除 X 與 +伉儷按鈕）時重繪
-    renderSeatingGrid();
-  }
+  setTimeout(() => {
+    if (isSelectingSeatMember) return;
+    const t = seatingData.find(item => item.id === tableId);
+    if (!t) return;
+    const val = inputEl.value;
+    if (val.trim() && !checkDuplicateSeatGuest(tableId, seatIndex, val)) {
+      updateGuestName(tableId, seatIndex, '');
+      renderSeatingGrid();
+    } else if (t.guests[seatIndex] !== val) {
+      updateGuestName(tableId, seatIndex, val);
+      renderSeatingGrid();
+    }
+  }, 180);
 }
 
+// 🌟 點擊左側下拉按鈕：若該格已展開則收起，否則立即展開完整排序名單
 function toggleSeatDropdownBtn(tableId, seatIndex) {
+  const dd = getOrCreateSeatDropdown();
+  const isSameOpen = !dd.classList.contains('hidden') &&
+    activeDropdownContext.tableId === tableId &&
+    activeDropdownContext.seatIndex === seatIndex;
+
+  if (isSameOpen) {
+    hideSeatDropdown();
+    return;
+  }
   const inputEl = document.getElementById(`seatInput_${tableId}_${seatIndex}`);
   if (!inputEl) return;
   showSeatDropdownForInput(inputEl, tableId, seatIndex, true);
@@ -825,6 +866,7 @@ function addCompanionSeat(tableId, seatIndex, companionType) {
 async function fetchSortedSeatingMembers() {
   if (isLoadingSeatingMembers) return;
   isLoadingSeatingMembers = true;
+  seatingLoadError = "";
   try {
     const res = await fetch(GAS_API_URL, {
       method: 'POST',
@@ -835,8 +877,12 @@ async function fetchSortedSeatingMembers() {
     const data = await res.json();
     if (data.status === 'success' && Array.isArray(data.members)) {
       sortedSeatingMembers = data.members;
+    } else {
+      seatingLoadError = data.message || "名單讀取失敗";
     }
-  } catch (e) {} finally {
+  } catch (e) {
+    seatingLoadError = "網路連線異常，請重試";
+  } finally {
     isLoadingSeatingMembers = false;
   }
 }
@@ -931,19 +977,24 @@ function renderSeatingGrid() {
         }
       }
 
+      // 中間：素食與兒童標記按鈕
       const noteControlsHtml = `
         <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '素食')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isVeg ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-emerald-400 hover:text-emerald-600'}" title="標記素食套餐">素</button>
         <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '兒童')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isKid ? 'bg-sky-600 text-white border-sky-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-sky-400 hover:text-sky-600'}" title="標記兒童座位">童</button>
       `;
 
-      // 🌟 補回單席一鍵清除「✕」按鈕（只要該席有資料就顯示）
+      // 最右邊：單席一鍵清除「✕」按鈕
       const clearBtnHtml = val
-        ? `<button type="button" onclick="clearSeatGuest('${table.id}', ${i})" class="no-print shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-rose-50 text-rose-500 hover:bg-rose-100 hover:text-rose-700 active:scale-90 transition font-bold text-xs" title="清除此座位">✕</button>`
-        : '';
+        ? `<button type="button" onclick="clearSeatGuest('${table.id}', ${i})" class="no-print shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-rose-50 text-rose-500 hover:bg-rose-100 hover:text-rose-700 active:scale-90 transition font-bold text-xs ml-0.5" title="清除此座位">✕</button>`
+        : `<span class="no-print shrink-0 w-6 h-6"></span>`;
 
+      // 🌟 單席佈局：[座號] ➔ [▼ 左側下拉選單] ➔ [姓名輸入框] ➔ [中間 素/童/+伉儷/+家眷] ➔ [最右 ✕]
       seatHtml += `
         <div class="seat-input-wrap flex items-center border-b border-[#EFE9DF] py-1.5 gap-1 ${isExtraSeat ? 'bg-[#FDFBF7] px-1 rounded-lg' : ''}">
-          <span class="w-6 text-center text-xs ${isExtraSeat ? 'text-emerald-700 bg-emerald-50 rounded' : 'text-[#A8894D]'} font-bold shrink-0">${i+1}</span>
+          <span class="w-5 text-center text-xs ${isExtraSeat ? 'text-emerald-700 bg-emerald-50 rounded' : 'text-[#A8894D]'} font-bold shrink-0">${i+1}</span>
+          <button type="button" onclick="event.stopPropagation(); toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-lg bg-[#FAF8F5] border border-[#E6DDD0] text-[#1B2A4A] hover:border-[#C8A96E] active:scale-90 transition" title="展開排序名單">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
+          </button>
           <input
             type="text"
             id="seatInput_${table.id}_${i}"
@@ -953,15 +1004,12 @@ function renderSeatingGrid() {
             oncompositionend="isSeatImeComposing=false; handleSeatInput(this, '${table.id}', ${i});"
             oninput="handleSeatInput(this, '${table.id}', ${i})"
             onblur="handleSeatBlur(this, '${table.id}', ${i})"
-            placeholder="${isExtraSeat ? '加開席位（素食/兒童/特別）' : '輸入或點右側選單'}"
-            class="flex-1 min-w-0 bg-transparent outline-none p-1 text-sm font-bold ${isCompanionSeat ? 'text-rose-700' : 'text-[#1B2A4A]'} placeholder-[#C8BEB0]"
+            placeholder="${isExtraSeat ? '加開席位' : '點左側選單或輸入'}"
+            class="flex-1 min-w-0 bg-transparent outline-none px-1 py-1 text-sm font-bold ${isCompanionSeat ? 'text-rose-700' : 'text-[#1B2A4A]'} placeholder-[#C8BEB0]"
           >
           ${noteControlsHtml}
           ${companionControlsHtml}
           ${clearBtnHtml}
-          <button type="button" onpointerdown="event.preventDefault(); toggleSeatDropdownBtn('${table.id}', ${i});" onclick="toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-[#8C7E6A] hover:bg-[#FAF8F5] hover:text-[#1B2A4A] active:scale-90 transition" title="展開排序名單">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
-          </button>
         </div>`;
     }
 
