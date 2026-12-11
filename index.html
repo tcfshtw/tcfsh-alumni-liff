@@ -195,6 +195,24 @@
 
     <!-- 視圖 2：系統管理後台 -->
     <div id="view-admin" class="view-section hidden space-y-5">
+      <!-- 🌟 新增：現場報到狀況與協助報到（每桌即時狀態看板） -->
+      <div id="adminCheckinMonitorCard" class="bg-[#FAF8F5] p-6 rounded-[26px] border border-[#C8A96E] shadow-[0_12px_32px_-12px_rgba(27,42,74,0.16)]">
+        <div class="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">CHECK-IN MONITOR</p>
+            <h2 class="text-lg font-black text-[#1B2A4A]">現場報到狀況與協助報到</h2>
+          </div>
+          <button onclick="loadAdminCheckinOverview()" class="shrink-0 bg-white text-[#1B2A4A] border border-[#DFD5C5] font-bold px-3 py-1.5 rounded-full text-xs hover:border-[#B89758] shadow-sm transition">🔄 刷新</button>
+        </div>
+        <div class="space-y-3">
+          <select id="adminCheckinEventSelect" onchange="loadAdminCheckinOverview()" class="w-full border border-[#DFD5C5] bg-white p-3 rounded-xl outline-none focus:border-[#B89758] transition font-bold text-sm text-[#1B2A4A]">
+            <option value="">請先載入活動或選擇場次...</option>
+          </select>
+          <div id="adminCheckinOverviewBody" class="space-y-3"></div>
+        </div>
+      </div>
+
+      <!-- 會員查詢與權限 -->
       <div class="bg-[#FAF8F5] p-6 rounded-[26px] border border-[#E6DDD0] shadow-sm">
         <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">MEMBER DIRECTORY</p>
         <h2 class="text-lg font-black text-[#1B2A4A] mb-4">會員查詢與權限</h2>
@@ -209,6 +227,7 @@
         <div id="searchResults" class="space-y-3 mt-4 hidden"></div>
       </div>
 
+      <!-- 既有活動管理 -->
       <div class="bg-[#FAF8F5] p-6 rounded-[26px] border border-[#E6DDD0] shadow-sm">
         <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">EVENT MANAGEMENT</p>
         <h2 class="text-lg font-black text-[#1B2A4A] mb-4">既有活動管理</h2>
@@ -216,6 +235,7 @@
         <div id="adminEventsContainer" class="space-y-4"></div>
       </div>
 
+      <!-- 建立專屬活動 -->
       <div class="bg-[#FAF8F5] p-6 rounded-[26px] border border-[#E6DDD0] shadow-sm">
         <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">CREATE EVENT</p>
         <h2 id="createEventFormTitle" class="text-lg font-black text-[#1B2A4A] mb-4">建立專屬活動</h2>
@@ -268,7 +288,7 @@
         </form>
       </div>
 
-      <!-- 🌟 移至最下方並收合為點擊展開的「理監事匯入 & 資料衝突管理」 -->
+      <!-- 折疊式：理監事 Excel 匯入與資料衝突管理 -->
       <div class="border border-[#E6DDD0] rounded-[24px] overflow-hidden shadow-sm bg-[#FAF8F5]">
         <button type="button" onclick="toggleAdminDataTools()" class="w-full bg-white font-bold px-6 py-4 flex justify-between items-center hover:bg-[#FAF8F5] transition">
           <div class="text-left">
@@ -279,7 +299,6 @@
         </button>
 
         <div id="adminDataToolsBody" class="hidden p-5 space-y-5 border-t border-[#E6DDD0]">
-          <!-- 理監事／顧問 Excel 批次匯入 -->
           <div class="bg-white p-5 rounded-2xl border border-[#E6DDD0] shadow-sm">
             <p class="text-[10px] font-bold tracking-[0.22em] text-emerald-700 uppercase mb-0.5">BATCH IMPORT</p>
             <h3 class="text-base font-black text-[#1B2A4A] mb-1.5">理監事／顧問 Excel 匯入</h3>
@@ -297,7 +316,6 @@
             </div>
           </div>
 
-          <!-- 資料衝突管理（自動隔離） -->
           <div class="bg-white p-5 rounded-2xl border border-[#E6DDD0] shadow-sm">
             <p class="text-[10px] font-bold tracking-[0.22em] text-amber-700 uppercase mb-0.5">CONFLICT RESOLUTION</p>
             <h3 class="text-base font-black text-[#1B2A4A] mb-1.5">資料衝突管理（自動隔離）</h3>
@@ -403,10 +421,21 @@
     </button>
   </nav>
 
+  <!-- 🌟 依序載入拆分後的 4 個後台模組與主系統脚本 -->
   <script>
     (function() {
       var bust = Date.now();
-      var scripts = ['config.js', 'auth_guard.js', 'member.js', 'admin.js', 'event.js', 'main.js'];
+      var scripts = [
+        'config.js',
+        'auth_guard.js',
+        'member.js',
+        'admin.js',
+        'admin_checkin.js',
+        'admin_seating.js',
+        'admin_import.js',
+        'event.js',
+        'main.js'
+      ];
       scripts.forEach(function(src) {
         var el = document.createElement('script');
         el.src = src + '?v=' + bust;
