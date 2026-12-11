@@ -1,4 +1,4 @@
-// 檔案：admin.js (v32.0 桌次新增 +伉儷/+家眷 快捷鍵(限1位) + 外部來賓自動建檔)
+// 檔案：admin.js (v35.0 滿座解鎖+2加位防呆 + 素食/兒童標記 + 即時人數統計)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -320,20 +320,20 @@ async function loadAdminEvents() {
       container.innerHTML = '';
       if(result.events.length === 0) container.innerHTML = '<p class="text-sm text-gray-500">目前無活動</p>';
       result.events.forEach(evt => {
-        const seatingBtn = String(evt.type).includes('聚餐') ? `<button onclick="openSeatingManager('${evt.id}', '${escapeHtml(evt.title)}')" class="w-full bg-purple-600 text-white px-3 py-2 rounded text-sm font-bold shadow-sm mt-2 hover:bg-purple-700">🍽️ 進入桌次安排系統</button>` : '';
-        const resultBtn = `<button onclick="viewEventResults('${evt.id}', '${String(evt.date).substring(0,4)}', '${escapeHtml(evt.title)}', '${escapeHtml(evt.type)}')" class="w-full bg-teal-600 text-white px-3 py-2 rounded text-sm font-bold shadow-sm mt-2 hover:bg-teal-700">📊 檢視參與/結果</button>`;
+        const seatingBtn = String(evt.type).includes('聚餐') ? `<button onclick="openSeatingManager('${evt.id}', '${escapeHtml(evt.title)}')" class="w-full bg-[#1B2A4A] text-[#F2DCAB] px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#253860]">🍽️ 進入桌次安排系統</button>` : '';
+        const resultBtn = `<button onclick="viewEventResults('${evt.id}', '${String(evt.date).substring(0,4)}', '${escapeHtml(evt.title)}', '${escapeHtml(evt.type)}')" class="w-full bg-teal-700 text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-teal-800">📊 檢視參與/結果</button>`;
         const actionHtml = `
           <div class="flex gap-2 mt-2">
-            <button onclick="editEventAction('${evt.id}')" class="flex-1 bg-amber-100 text-amber-700 px-3 py-2 rounded text-sm font-bold shadow-sm hover:bg-amber-200">✏️ 編輯修改</button>
-            <button onclick="deleteEventAction('${evt.id}', '${escapeHtml(evt.title)}')" class="flex-1 bg-red-100 text-red-700 px-3 py-2 rounded text-sm font-bold shadow-sm hover:bg-red-200">🗑️ 刪除活動</button>
+            <button onclick="editEventAction('${evt.id}')" class="flex-1 bg-amber-100 text-amber-800 px-3 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-amber-200">✏️ 編輯修改</button>
+            <button onclick="deleteEventAction('${evt.id}', '${escapeHtml(evt.title)}')" class="flex-1 bg-red-100 text-red-700 px-3 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-red-200">🗑️ 刪除活動</button>
           </div>
         `;
         
         container.innerHTML += `
-          <div class="border border-gray-200 p-4 rounded-lg bg-gray-50 mb-3 shadow-sm">
-            <div class="font-bold text-gray-800 text-lg">${escapeHtml(evt.title || '未命名')}</div>
-            <div class="text-xs text-gray-500 mt-1">📅 ${escapeHtml(String(evt.date || '').replace('T', ' '))} | 📍 ${escapeHtml(evt.location || '無')}</div>
-            <div class="text-xs text-gray-500 mt-1">🏷️ ${escapeHtml(evt.type || '活動')} | 👥 ${escapeHtml(evt.targetRoles || '無')}</div>
+          <div class="border border-[#E6DDD0] p-4 rounded-2xl bg-white mb-3 shadow-sm">
+            <div class="font-bold text-[#1B2A4A] text-base">${escapeHtml(evt.title || '未命名')}</div>
+            <div class="text-xs text-[#8C7E6A] mt-1">📅 ${escapeHtml(String(evt.date || '').replace('T', ' '))} | 📍 ${escapeHtml(evt.location || '無')}</div>
+            <div class="text-xs text-[#8C7E6A] mt-1">🏷️ ${escapeHtml(evt.type || '活動')} | 👥 ${escapeHtml(evt.targetRoles || '無')}</div>
             ${seatingBtn}
             ${resultBtn}
             ${actionHtml}
@@ -350,10 +350,10 @@ function editEventAction(eventId) {
 
     window.editingEventId = eventId;
     
-    document.getElementById('createEventFormTitle').innerHTML = `<span class="bg-blue-200 p-1.5 rounded-lg text-blue-800">✏️</span> 編輯活動修改 (ID: ${eventId.slice(-4)})`;
+    document.getElementById('createEventFormTitle').innerText = `編輯活動修改 (ID: ${eventId.slice(-4)})`;
     const btn = document.getElementById('createEventBtn');
     btn.innerText = "💾 儲存修改";
-    btn.className = "w-full bg-blue-700 text-white font-bold py-4 rounded-xl shadow-lg mt-4 text-lg hover:bg-blue-800 transition active:scale-95 border-b-4 border-blue-900";
+    btn.className = "w-full bg-[#253860] text-[#F2DCAB] font-black py-4 rounded-2xl shadow-lg mt-4 text-base tracking-[0.14em] hover:brightness-110 transition active:scale-[0.98]";
 
     document.getElementById('evTitle').value = evt.title || '';
     document.getElementById('evType').value = evt.type || '';
@@ -487,12 +487,102 @@ let seatingData = [];
 let sortedSeatingMembers = [];
 let isSeatImeComposing = false;
 
+// 🌟 確保每桌資料具備 baseSeats 與 notes 陣列（向下相容舊資料）
+function normalizeTableStructure(table) {
+  if (!table.baseSeats) {
+    table.baseSeats = table.type === 'normal' ? 10 : table.seats;
+  }
+  if (!Array.isArray(table.guests)) table.guests = new Array(table.seats).fill("");
+  if (!Array.isArray(table.notes)) table.notes = new Array(table.seats).fill("");
+  while (table.guests.length < table.seats) table.guests.push("");
+  while (table.notes.length < table.seats) table.notes.push("");
+  return table;
+}
+
+// 🌟 防呆機制：解析姓名與括號內的屆數／單位資訊
+function parseGuestIdentity(rawStr) {
+  const s = (rawStr || '').trim();
+  if (!s) return { baseName: '', meta: '', isCompanion: false };
+  const isCompanion = s.includes('(伉儷)') || s.includes('(家眷)') || s.includes('（伉儷）') || s.includes('（家眷）');
+  const baseName = s.split(' (')[0].split('(')[0].split('（')[0].trim();
+  const metaMatch = s.match(/[\(（]([^\)）]+)[\)）]/);
+  const meta = metaMatch ? metaMatch[1].trim() : '';
+  return { baseName, meta, isCompanion };
+}
+
+function checkDuplicateSeatGuest(tableId, seatIndex, candidateVal) {
+  const cand = parseGuestIdentity(candidateVal);
+  if (!cand.baseName || cand.isCompanion) return true;
+
+  for (let t of seatingData) {
+    if (!t || !Array.isArray(t.guests)) continue;
+    for (let i = 0; i < t.guests.length; i++) {
+      if (t.id === tableId && i === seatIndex) continue;
+      const other = parseGuestIdentity(t.guests[i]);
+      if (!other.baseName || other.isCompanion) continue;
+
+      if (other.baseName === cand.baseName) {
+        if (!cand.meta || !other.meta || cand.meta === other.meta) {
+          alert(`⚠️ 重複排座防呆提醒：\n「${cand.baseName}」已安排在【${t.name} 第 ${i + 1} 席】！\n\n若為同名同姓的不同貴賓，請在括號內註明不同的屆數或單位（例如：${cand.baseName} (50屆) 或 ${cand.baseName} (單位名)），以防浪費座位。`);
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+// 🌟 切換素食／兒童備註標籤
+function toggleSeatNote(tableId, seatIndex, tag) {
+  const table = seatingData.find(t => t.id === tableId);
+  if (!table) return;
+  normalizeTableStructure(table);
+
+  let current = (table.notes[seatIndex] || '').split('、').filter(Boolean);
+  if (current.includes(tag)) {
+    current = current.filter(x => x !== tag);
+  } else {
+    current.push(tag);
+  }
+  table.notes[seatIndex] = current.join('、');
+  renderSeatingGrid();
+}
+
+// 🌟 滿座解鎖加開座位（標準 10 人桌最多加 2 席，開啟時跳出提示）
+function addExtraSeat(tableId) {
+  const table = seatingData.find(t => t.id === tableId);
+  if (!table) return;
+  normalizeTableStructure(table);
+
+  const maxSeats = table.baseSeats + 2;
+  if (table.seats >= maxSeats) {
+    alert(`⚠️ 「${table.name}」已達加位上限（每桌最多額外加開 2 個座位）。`);
+    return;
+  }
+
+  const filledCount = table.guests.filter(g => g && String(g).trim() !== '').length;
+  if (filledCount < table.seats) {
+    alert(`⚠️ 請先將「${table.name}」目前的 ${table.seats} 個座位皆填滿後，再點擊加開額外座位！\n（目前尚有 ${table.seats - filledCount} 個空位）`);
+    return;
+  }
+
+  const extraNum = (table.seats - table.baseSeats) + 1;
+  if (!confirm(`💡 加開座位確認（第 ${extraNum} / 2 個加位）：\n\n「${table.name}」標準席位已滿，確定要額外加開 1 個座位嗎？\n（適用於素食套餐、兒童座椅或特別加位）`)) {
+    return;
+  }
+
+  table.seats += 1;
+  table.guests.push("");
+  table.notes.push("");
+  renderSeatingGrid();
+}
+
 function getOrCreateSeatDropdown() {
   let dd = document.getElementById('customSeatDropdown');
   if (!dd) {
     dd = document.createElement('div');
     dd.id = 'customSeatDropdown';
-    dd.className = 'fixed z-[80] hidden bg-white border border-slate-300 rounded-xl shadow-2xl max-h-60 overflow-y-auto divide-y divide-gray-100';
+    dd.className = 'fixed z-[80] hidden bg-white border border-[#DFD5C5] rounded-2xl shadow-2xl max-h-60 overflow-y-auto divide-y divide-[#F0EAE0]';
     document.body.appendChild(dd);
 
     document.addEventListener('click', (e) => {
@@ -560,8 +650,8 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
   };
 
   dd.innerHTML = matches.slice(0, 60).map(m => `
-    <div onmousedown="event.preventDefault()" onclick="selectSeatMember('${escapeHtml(tableId)}', ${seatIndex}, '${escapeHtml(m.display)}')" class="px-3.5 py-2.5 hover:bg-blue-50 active:bg-blue-100 cursor-pointer flex items-center justify-between gap-2">
-      <span class="text-sm font-bold text-slate-800 truncate">${escapeHtml(m.display)}</span>
+    <div onmousedown="event.preventDefault()" onclick="selectSeatMember('${escapeHtml(tableId)}', ${seatIndex}, '${escapeHtml(m.display)}')" class="px-3.5 py-2.5 hover:bg-[#FAF8F5] active:bg-[#F0EAE0] cursor-pointer flex items-center justify-between gap-2">
+      <span class="text-sm font-bold text-[#1B2A4A] truncate">${escapeHtml(m.display)}</span>
       ${getRoleBadge(m.role)}
     </div>
   `).join('') + (matches.length > 60 ? `<div class="px-3 py-2 text-[11px] text-center text-gray-400">尚有 ${matches.length - 60} 筆，請輸入關鍵字縮小範圍</div>` : '');
@@ -570,6 +660,10 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
 }
 
 function selectSeatMember(tableId, seatIndex, displayVal) {
+  if (!checkDuplicateSeatGuest(tableId, seatIndex, displayVal)) {
+    hideSeatDropdown();
+    return;
+  }
   updateGuestName(tableId, seatIndex, displayVal);
   hideSeatDropdown();
   renderSeatingGrid();
@@ -581,13 +675,23 @@ function handleSeatInput(inputEl, tableId, seatIndex) {
   showSeatDropdownForInput(inputEl, tableId, seatIndex, false);
 }
 
+function handleSeatChange(inputEl, tableId, seatIndex) {
+  const val = inputEl.value;
+  if (val.trim() && !checkDuplicateSeatGuest(tableId, seatIndex, val)) {
+    inputEl.value = '';
+    updateGuestName(tableId, seatIndex, '');
+  } else {
+    updateGuestName(tableId, seatIndex, val);
+  }
+  renderSeatingGrid();
+}
+
 function toggleSeatDropdownBtn(tableId, seatIndex) {
   const inputEl = document.getElementById(`seatInput_${tableId}_${seatIndex}`);
   if (!inputEl) return;
   showSeatDropdownForInput(inputEl, tableId, seatIndex, true);
 }
 
-// 🌟 新增：一鍵加入「伉儷」或「家眷」至同桌空位（每位貴賓嚴格限加 1 位）
 function addCompanionSeat(tableId, seatIndex, companionType) {
   const table = seatingData.find(t => t.id === tableId);
   if (!table || !table.guests) return;
@@ -612,7 +716,6 @@ function addCompanionSeat(tableId, seatIndex, companionType) {
     return;
   }
 
-  // 優先填入緊鄰下一格，若非空則尋找同桌第一個空位
   let targetIdx = -1;
   if (seatIndex + 1 < table.seats && !(table.guests[seatIndex + 1] || '').trim()) {
     targetIdx = seatIndex + 1;
@@ -621,7 +724,7 @@ function addCompanionSeat(tableId, seatIndex, companionType) {
   }
 
   if (targetIdx === -1) {
-    alert(`⚠️ 「${table.name}」目前已無空位，請先調整座位或新增桌次！`);
+    alert(`⚠️ 「${table.name}」目前已無空位，請點擊本桌右上角「+」加位或新增桌次！`);
     return;
   }
 
@@ -650,11 +753,14 @@ async function openSeatingManager(eventId, title) {
     }).catch(() => {});
   }
 
-  document.getElementById('printableSeating').innerHTML = '<p class="text-center py-10 text-gray-500">讀取中...</p>';
+  document.getElementById('printableSeating').innerHTML = '<p class="text-center py-10 text-[#8C7E6A] font-bold">讀取中...</p>';
   try {
     const response = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'getSeatingData', eventId: eventId }) });
     const result = await response.json();
-    if (result.status === 'success') { seatingData = JSON.parse(result.seatingData || '[]'); renderSeatingGrid(); }
+    if (result.status === 'success') {
+      seatingData = JSON.parse(result.seatingData || '[]').map(normalizeTableStructure);
+      renderSeatingGrid();
+    }
   } catch(e) { document.getElementById('printableSeating').innerHTML = '讀取失敗'; }
 }
 
@@ -665,10 +771,19 @@ function closeSeatingManager() {
 }
 
 function addTable(type, seats) {
-  let num = seatingData.filter(t => t.type === 'normal').length + 1;
-  let name = type === 'main' ? `主桌` : `第 ${num} 桌`;
-  if (type === 'main') { const mainCount = seatingData.filter(t => t.type === 'main').length; if (mainCount > 0) name = `主桌 (${mainCount + 1})`; }
-  seatingData.push({ id: 'T' + Date.now(), name: name, type: type, seats: seats, guests: new Array(seats).fill("") });
+  const nextSeq = seatingData.length + 1;
+  let name = type === 'main'
+    ? (seatingData.filter(t => t.type === 'main').length === 0 ? `主桌` : `主桌 (${seatingData.filter(t => t.type === 'main').length + 1})`)
+    : `第 ${nextSeq} 桌`;
+  seatingData.push({
+    id: 'T' + Date.now(),
+    name: name,
+    type: type,
+    baseSeats: seats,
+    seats: seats,
+    guests: new Array(seats).fill(""),
+    notes: new Array(seats).fill("")
+  });
   renderSeatingGrid();
   const scrollBox = document.getElementById('printableSeating');
   if (scrollBox) scrollBox.scrollTo({ top: scrollBox.scrollHeight, behavior: 'smooth' });
@@ -680,11 +795,22 @@ function updateTableName(tableId, val) { const t = seatingData.find(t => t.id ==
 
 function renderSeatingGrid() {
   const container = document.getElementById('printableSeating'); container.innerHTML = '';
-  if (seatingData.length === 0) { container.innerHTML = '<p class="text-center text-gray-400 py-10 font-bold">尚無桌次，請由上方選單新增</p>'; return; }
+  if (seatingData.length === 0) { container.innerHTML = '<p class="text-center text-[#8C7E6A] py-10 font-bold">尚無桌次，請由上方選單新增</p>'; return; }
   seatingData.forEach(table => {
+    normalizeTableStructure(table);
+    const filledCount = table.guests.filter(g => g && String(g).trim() !== '').length;
+    const isFull = filledCount >= table.seats;
+    const canAddMore = table.seats < (table.baseSeats + 2);
+    const vegCount = table.notes.filter(n => n && n.includes('素食')).length;
+    const kidCount = table.notes.filter(n => n && n.includes('兒童')).length;
+
     let seatHtml = '';
     for (let i = 0; i < table.seats; i++) {
       const val = (table.guests[i] || '').trim();
+      const noteStr = table.notes[i] || '';
+      const isVeg = noteStr.includes('素食');
+      const isKid = noteStr.includes('兒童');
+      const isExtraSeat = i >= table.baseSeats;
       const isCompanionSeat = val.includes('(伉儷)') || val.includes('(家眷)');
       let companionControlsHtml = '';
 
@@ -696,7 +822,7 @@ function renderSeatingGrid() {
         });
 
         if (alreadyHasCompanion) {
-          companionControlsHtml = `<span class="no-print shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 whitespace-nowrap">已加眷屬</span>`;
+          companionControlsHtml = `<span class="no-print shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#F0EAE0] text-[#8C7E6A] whitespace-nowrap">已加眷屬</span>`;
         } else {
           companionControlsHtml = `
             <button type="button" onclick="addCompanionSeat('${table.id}', ${i}, '伉儷')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 active:scale-95 transition whitespace-nowrap">+伉儷</button>
@@ -705,9 +831,15 @@ function renderSeatingGrid() {
         }
       }
 
+      // 🌟 素食與兒童必備切換按鈕
+      const noteControlsHtml = `
+        <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '素食')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isVeg ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-emerald-400 hover:text-emerald-600'}" title="標記素食套餐">素</button>
+        <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '兒童')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isKid ? 'bg-sky-600 text-white border-sky-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-sky-400 hover:text-sky-600'}" title="標記兒童座位">童</button>
+      `;
+
       seatHtml += `
-        <div class="seat-input-wrap flex items-center border-b border-gray-200 py-1.5 gap-1">
-          <span class="w-6 text-center text-xs text-gray-500 font-bold shrink-0">${i+1}</span>
+        <div class="seat-input-wrap flex items-center border-b border-[#EFE9DF] py-1.5 gap-1 ${isExtraSeat ? 'bg-[#FDFBF7] px-1 rounded-lg' : ''}">
+          <span class="w-6 text-center text-xs ${isExtraSeat ? 'text-emerald-700 bg-emerald-50 rounded' : 'text-[#A8894D]'} font-bold shrink-0">${i+1}</span>
           <input
             type="text"
             id="seatInput_${table.id}_${i}"
@@ -716,17 +848,40 @@ function renderSeatingGrid() {
             oncompositionstart="isSeatImeComposing=true; hideSeatDropdown();"
             oncompositionend="isSeatImeComposing=false; handleSeatInput(this, '${table.id}', ${i});"
             oninput="handleSeatInput(this, '${table.id}', ${i})"
-            onchange="updateGuestName('${table.id}', ${i}, this.value); renderSeatingGrid();"
-            placeholder="輸入或點右側選單"
-            class="flex-1 min-w-0 bg-transparent outline-none p-1 text-sm font-bold ${isCompanionSeat ? 'text-rose-700' : 'text-blue-900'} placeholder-gray-300"
+            onchange="handleSeatChange(this, '${table.id}', ${i})"
+            placeholder="${isExtraSeat ? '加開席位（素食/兒童/特別）' : '輸入或點右側選單'}"
+            class="flex-1 min-w-0 bg-transparent outline-none p-1 text-sm font-bold ${isCompanionSeat ? 'text-rose-700' : 'text-[#1B2A4A]'} placeholder-[#C8BEB0]"
           >
+          ${noteControlsHtml}
           ${companionControlsHtml}
-          <button type="button" onclick="toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-blue-700 active:scale-90 transition" title="展開排序名單">
+          <button type="button" onclick="toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-[#8C7E6A] hover:bg-[#FAF8F5] hover:text-[#1B2A4A] active:scale-90 transition" title="展開排序名單">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
           </button>
         </div>`;
     }
-    container.innerHTML += `<div class="table-card bg-white border border-gray-300 rounded-xl shadow-sm overflow-hidden mb-6 page-break-avoid"><div class="bg-gray-100 border-b border-gray-300 px-3 py-2.5 flex justify-between items-center gap-2"><input type="text" value="${escapeHtml(table.name)}" onchange="updateTableName('${table.id}', this.value)" class="font-bold text-gray-800 bg-transparent outline-none flex-1 min-w-0 focus:border-b border-gray-400"><span class="text-xs text-gray-500 font-bold whitespace-nowrap">${table.seats} 人桌</span><button onclick="removeTable('${table.id}')" class="text-red-500 hover:text-red-700 no-print font-bold text-2xl leading-none px-1">&times;</button></div><div class="p-3 grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">${seatHtml}</div></div>`;
+
+    const isMain = table.type === 'main';
+    const metaBadges = [
+      `已排 ${filledCount}/${table.seats} 位`,
+      vegCount > 0 ? `素${vegCount}` : '',
+      kidCount > 0 ? `童${kidCount}` : ''
+    ].filter(Boolean).join('・');
+
+    // 🌟 右側「+」加位按鈕（匯出／列印時隱藏，滿座才亮起可點擊）
+    const addSeatBtnHtml = canAddMore
+      ? `<button type="button" onclick="addExtraSeat('${table.id}')" class="no-print shrink-0 w-7 h-7 rounded-full flex items-center justify-center font-black text-base transition ${isFull ? 'bg-emerald-600 text-white shadow hover:bg-emerald-700 active:scale-90' : 'bg-black/10 text-gray-400 cursor-not-allowed'}" title="${isFull ? '點此加開 1 個額外座位（最多加2席）' : '填滿目前座位後可點擊加位'}">+</button>`
+      : '';
+
+    container.innerHTML += `
+      <div class="table-card bg-white border ${isMain ? 'border-[#C8A96E]' : 'border-[#E6DDD0]'} rounded-2xl shadow-sm overflow-hidden mb-6 page-break-avoid">
+        <div class="${isMain ? 'bg-[#1B2A4A] text-[#F2DCAB]' : 'bg-[#FAF8F5] text-[#1B2A4A]'} border-b ${isMain ? 'border-[#C8A96E]/40' : 'border-[#E6DDD0]'} px-4 py-3 flex justify-between items-center gap-2">
+          <input type="text" value="${escapeHtml(table.name)}" onchange="updateTableName('${table.id}', this.value)" class="font-black bg-transparent outline-none flex-1 min-w-0">
+          <span class="text-xs font-bold whitespace-nowrap ${isMain ? 'text-[#DFC38C]' : 'text-[#8C7E6A]'}">${metaBadges}</span>
+          ${addSeatBtnHtml}
+          <button onclick="removeTable('${table.id}')" class="text-rose-400 hover:text-rose-600 no-print font-bold text-2xl leading-none px-1">&times;</button>
+        </div>
+        <div class="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">${seatHtml}</div>
+      </div>`;
   });
 }
 
@@ -747,10 +902,10 @@ async function saveSeatingToServer() {
     const result = await response.json();
     if (result.status === 'success') {
       alert("✅ " + (result.message || "桌次儲存成功！"));
-      if (result.externalAdded > 0) sortedSeatingMembers = []; // 若有自動建檔新來賓，清空快取以便下次同步
+      if (result.externalAdded > 0) sortedSeatingMembers = [];
       if (typeof loadEvents === 'function') loadEvents();
     } else alert("❌ 儲存失敗");
-  } catch(e) { alert("❌ 連線錯誤"); } finally { btn.innerText = "💾 儲存"; btn.disabled = false; }
+  } catch(e) { alert("❌ 連線錯誤"); } finally { btn.innerText = "儲存"; btn.disabled = false; }
 }
 
 function sanitizeCsvCell(val) {
@@ -770,12 +925,16 @@ function exportSeatingCSV() {
     return;
   }
 
-  let rows = [['桌次名稱', '桌型', '座號', '貴賓姓名']];
+  let rows = [['桌次名稱', '桌型', '本桌已排人數', '座號', '貴賓姓名', '特殊備註(素食/兒童)']];
   seatingData.forEach(table => {
+    normalizeTableStructure(table);
     const typeLabel = table.type === 'main' ? '主桌' : '一般桌';
+    const filledCount = table.guests.filter(g => g && String(g).trim() !== '').length;
+    const countLabel = `${filledCount}/${table.seats}位`;
     for (let i = 0; i < table.seats; i++) {
       const guestName = (table.guests && table.guests[i]) ? String(table.guests[i]).trim() : '';
-      rows.push([table.name || '未命名桌', typeLabel, i + 1, guestName]);
+      const noteStr = (table.notes && table.notes[i]) ? String(table.notes[i]).trim() : '';
+      rows.push([table.name || '未命名桌', typeLabel, countLabel, i + 1, guestName, noteStr]);
     }
   });
 
@@ -793,32 +952,36 @@ function exportSeatingCSV() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// 🌟 高質感時尚座位圖（隱藏加號、顯示每桌目前人數與全場素食/兒童統計）
 function exportSeatingChartImage() {
   if (!seatingData || seatingData.length === 0) {
     alert("目前尚無任何桌次資料可以繪製座位圖！");
     return;
   }
 
+  seatingData.forEach(normalizeTableStructure);
   const mainTables = seatingData.filter(t => t.type === 'main');
   const normalTables = seatingData.filter(t => t.type !== 'main');
-  const totalGuests = seatingData.reduce((sum, t) => sum + (t.guests ? t.guests.filter(g => g && String(g).trim() !== '').length : 0), 0);
+  const totalGuests = seatingData.reduce((sum, t) => sum + t.guests.filter(g => g && String(g).trim() !== '').length, 0);
+  const totalVeg = seatingData.reduce((sum, t) => sum + t.notes.filter(n => n && n.includes('素食')).length, 0);
+  const totalKid = seatingData.reduce((sum, t) => sum + t.notes.filter(n => n && n.includes('兒童')).length, 0);
 
-  const padding = 48;
-  const colGap = 28;
-  const rowGap = 28;
-  const cardWidth = 440;
-  const cols = normalTables.length >= 3 ? 3 : Math.max(normalTables.length, mainTables.length, 2);
+  const padding = 56;
+  const colGap = 36;
+  const rowGap = 36;
+  const cardWidth = 540;
+  const cols = 2;
   const canvasWidth = padding * 2 + cols * cardWidth + (cols - 1) * colGap;
 
   function calcCardHeight(table) {
     const rowsCount = Math.ceil(table.seats / 2);
-    return 56 + rowsCount * 32 + 20;
+    return 68 + rowsCount * 40 + 24;
   }
 
-  let currentY = 185;
+  let currentY = 230;
   const mainRowHeight = mainTables.length > 0 ? Math.max(...mainTables.map(calcCardHeight)) : 0;
   if (mainTables.length > 0) {
-    currentY += mainRowHeight + rowGap + 12;
+    currentY += mainRowHeight + rowGap + 16;
   }
 
   let normalRowHeights = [];
@@ -829,7 +992,7 @@ function exportSeatingChartImage() {
     currentY += maxH + rowGap;
   }
 
-  const canvasHeight = currentY + padding;
+  const canvasHeight = currentY + padding + 20;
   const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = canvasWidth * scale;
@@ -837,82 +1000,154 @@ function exportSeatingChartImage() {
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
-  ctx.fillStyle = '#F8FAFC';
+  function roundRectPath(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  ctx.fillStyle = '#F5F2EC';
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-  ctx.fillStyle = '#1E3A8A';
-  ctx.fillRect(0, 0, canvasWidth, 108);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = 'bold 28px "Microsoft JhengHei", "PingFang TC", sans-serif';
+  const headerGrad = ctx.createLinearGradient(0, 0, canvasWidth, 138);
+  headerGrad.addColorStop(0, '#141F36');
+  headerGrad.addColorStop(0.5, '#1B2A4A');
+  headerGrad.addColorStop(1, '#141F36');
+  ctx.fillStyle = headerGrad;
+  ctx.fillRect(0, 0, canvasWidth, 138);
+
+  ctx.fillStyle = '#C8A96E';
+  ctx.fillRect(0, 135, canvasWidth, 3);
+
+  ctx.fillStyle = '#DFC38C';
+  ctx.font = 'bold 13px "Helvetica Neue", Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`中華民國臺中一中校友總會｜${currentSeatingEventTitle}`, canvasWidth / 2, 50);
+  ctx.fillText('TCFSH ALUMNI ASSOCIATION  ・  OFFICIAL SEATING PLAN', canvasWidth / 2, 36);
 
-  ctx.fillStyle = '#BFDBFE';
-  ctx.font = 'bold 16px "Microsoft JhengHei", "PingFang TC", sans-serif';
-  ctx.fillText(`總桌數：${seatingData.length} 桌　｜　已排定人數：${totalGuests} 人`, canvasWidth / 2, 84);
-
-  const stageW = Math.min(canvasWidth - padding * 2, 460);
-  const stageX = (canvasWidth - stageW) / 2;
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(stageX, 126, stageW, 38);
   ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 30px "Microsoft JhengHei", "PingFang TC", sans-serif';
+  ctx.fillText(`中華民國臺中一中校友總會｜${currentSeatingEventTitle}`, canvasWidth / 2, 78);
+
+  ctx.fillStyle = '#E8D7B3';
+  ctx.font = 'bold 16px "Microsoft JhengHei", "PingFang TC", sans-serif';
+  let summaryLine = `總桌數：${seatingData.length} 桌　｜　已排定：${totalGuests} 位`;
+  if (totalVeg > 0) summaryLine += `　｜　素食：${totalVeg} 位`;
+  if (totalKid > 0) summaryLine += `　｜　兒童：${totalKid} 位`;
+  ctx.fillText(summaryLine, canvasWidth / 2, 112);
+
+  const stageW = 480;
+  const stageX = (canvasWidth - stageW) / 2;
+  roundRectPath(stageX, 162, stageW, 44, 22);
+  ctx.fillStyle = '#1B2A4A';
+  ctx.fill();
+  ctx.strokeStyle = '#C8A96E';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = '#F2DCAB';
   ctx.font = 'bold 18px "Microsoft JhengHei", "PingFang TC", sans-serif';
-  ctx.fillText('🎤 舞 台 / 主 席 台', canvasWidth / 2, 151);
+  ctx.textAlign = 'center';
+  ctx.fillText('舞 台  ／  主 席 台', canvasWidth / 2, 190);
 
   function drawTableCard(table, x, y, w, h) {
     const isMain = table.type === 'main';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = isMain ? '#9333EA' : '#CBD5E1';
-    ctx.lineWidth = isMain ? 2.5 : 1.5;
-    ctx.strokeRect(x, y, w, h);
+    const filledCount = table.guests.filter(g => g && String(g).trim() !== '').length;
 
-    ctx.fillStyle = isMain ? '#6B21A8' : '#1E40AF';
-    ctx.fillRect(x, y, w, 44);
+    ctx.save();
+    ctx.shadowColor = 'rgba(27, 42, 74, 0.12)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 6;
+    roundRectPath(x, y, w, h, 18);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = 'bold 18px "Microsoft JhengHei", "PingFang TC", sans-serif';
+    ctx.fill();
+    ctx.restore();
+
+    roundRectPath(x, y, w, h, 18);
+    ctx.strokeStyle = isMain ? '#C8A96E' : '#DFD5C5';
+    ctx.lineWidth = isMain ? 2.5 : 1.5;
+    ctx.stroke();
+
+    ctx.save();
+    roundRectPath(x, y, w, h, 18);
+    ctx.clip();
+
+    ctx.fillStyle = isMain ? '#1B2A4A' : '#FAF8F5';
+    ctx.fillRect(x, y, w, 54);
+    ctx.fillStyle = isMain ? '#C8A96E' : '#E6DDD0';
+    ctx.fillRect(x, y + 53, w, 1.5);
+    ctx.restore();
+
+    ctx.fillStyle = isMain ? '#F2DCAB' : '#1B2A4A';
+    ctx.font = 'bold 21px "Microsoft JhengHei", "PingFang TC", sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(table.name || '未命名桌', x + 16, y + 29);
+    ctx.fillText(table.name || '未命名桌', x + 22, y + 35);
 
     ctx.textAlign = 'right';
-    ctx.font = 'bold 13px "Microsoft JhengHei", "PingFang TC", sans-serif';
-    ctx.fillStyle = isMain ? '#F3E8FF' : '#DBEAFE';
-    ctx.fillText(`${table.seats} 人桌`, x + w - 16, y + 27);
+    ctx.font = 'bold 14px "Microsoft JhengHei", "PingFang TC", sans-serif';
+    ctx.fillStyle = isMain ? '#DFC38C' : '#A8894D';
+    ctx.fillText(`目前 ${filledCount} / ${table.seats} 位`, x + w - 22, y + 34);
 
-    const colW = (w - 32) / 2;
+    const colW = (w - 44) / 2;
     for (let i = 0; i < table.seats; i++) {
       const colIdx = i % 2;
       const rowIdx = Math.floor(i / 2);
-      const sx = x + 16 + colIdx * colW;
-      const sy = y + 68 + rowIdx * 32;
+      const sx = x + 22 + colIdx * colW;
+      const sy = y + 86 + rowIdx * 40;
 
-      ctx.fillStyle = isMain ? '#F3E8FF' : '#EFF6FF';
+      if (rowIdx < Math.ceil(table.seats / 2) - 1) {
+        ctx.fillStyle = '#F2EDE4';
+        ctx.fillRect(sx, sy + 11, colW - 14, 1);
+      }
+
+      ctx.fillStyle = isMain ? '#1B2A4A' : '#FAF8F5';
       ctx.beginPath();
-      ctx.arc(sx + 10, sy - 5, 11, 0, Math.PI * 2);
+      ctx.arc(sx + 12, sy - 5, 13, 0, Math.PI * 2);
       ctx.fill();
+      if (!isMain) {
+        ctx.strokeStyle = '#DFD5C5';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
 
-      ctx.fillStyle = isMain ? '#6B21A8' : '#1E40AF';
-      ctx.font = 'bold 11px sans-serif';
+      ctx.fillStyle = isMain ? '#F2DCAB' : '#A8894D';
+      ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(String(i + 1), sx + 10, sy - 1);
+      ctx.fillText(String(i + 1), sx + 12, sy - 1);
 
       const gName = (table.guests && table.guests[i]) ? String(table.guests[i]).trim() : '';
-      ctx.fillStyle = gName ? '#0F172A' : '#CBD5E1';
-      ctx.font = gName ? 'bold 13px "Microsoft JhengHei", "PingFang TC", sans-serif' : '12px sans-serif';
+      const noteStr = (table.notes && table.notes[i]) ? String(table.notes[i]).trim() : '';
+      const isVeg = noteStr.includes('素食');
+      const isKid = noteStr.includes('兒童');
+      const isComp = gName.includes('(伉儷)') || gName.includes('(家眷)');
+
+      let badgePrefix = '';
+      if (isVeg) badgePrefix += '[素]';
+      if (isKid) badgePrefix += '[童]';
+
+      ctx.fillStyle = gName ? (isComp ? '#9F3A38' : '#1B2A4A') : '#C8BEB0';
+      ctx.font = gName ? 'bold 15px "Microsoft JhengHei", "PingFang TC", sans-serif' : '14px sans-serif';
       ctx.textAlign = 'left';
-      const displayText = gName ? (gName.length > 14 ? gName.slice(0, 14) + '…' : gName) : '（空位）';
-      ctx.fillText(displayText, sx + 26, sy);
+
+      const maxChars = badgePrefix ? 11 : 14;
+      const cleanDisplay = gName ? (gName.length > maxChars ? gName.slice(0, maxChars) + '…' : gName) : '（空席）';
+      const finalText = badgePrefix ? `${cleanDisplay} ${badgePrefix}` : cleanDisplay;
+      ctx.fillText(finalText, sx + 32, sy);
     }
   }
 
-  let drawY = 185;
+  let drawY = 230;
   if (mainTables.length > 0) {
-    const totalMainW = mainTables.length * cardWidth + (mainTables.length - 1) * colGap;
+    const mainCardW = mainTables.length === 1 ? Math.min(cardWidth + 140, canvasWidth - padding * 2) : cardWidth;
+    const totalMainW = mainTables.length * mainCardW + (mainTables.length - 1) * colGap;
     let startX = (canvasWidth - totalMainW) / 2;
     mainTables.forEach((t, idx) => {
-      drawTableCard(t, startX + idx * (cardWidth + colGap), drawY, cardWidth, mainRowHeight);
+      drawTableCard(t, startX + idx * (mainCardW + colGap), drawY, mainCardW, mainRowHeight);
     });
-    drawY += mainRowHeight + rowGap + 12;
+    drawY += mainRowHeight + rowGap + 16;
   }
 
   let rIdx = 0;
