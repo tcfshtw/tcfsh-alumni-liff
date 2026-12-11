@@ -1,4 +1,4 @@
-// 檔案：event.js (v33.0 報到依活動展開席次檢索 + 全站時尚暖色卡片視覺)
+// 檔案：event.js (支援長時間置頂徽章與置頂狀態送出)
 
 // 🛡️ 基礎資安防護：HTML 字元跳脫，防止 XSS 攻擊
 function escapeHtml(str) {
@@ -227,6 +227,7 @@ async function submitCreateEvent() {
   const date = document.getElementById('evDate').value; 
   const type = document.getElementById('evType').value;
   const deadline = document.getElementById('evDeadline').value;
+  const isPinned = document.getElementById('evPinned') ? document.getElementById('evPinned').checked : false;
 
   if (!title || !date) { alert("請填寫主標題與日期！"); return; }
   
@@ -267,7 +268,8 @@ async function submitCreateEvent() {
   const payload = {
     action: actionName, title: title, type: type, date: date, deadline: deadline, location: document.getElementById('evLoc').value,
     targetRoles: targetRole, targetCohorts: targetRole === '限定屆數' ? (document.getElementById('evCohort').value || "全部") : "不適用",
-    content: document.getElementById('evContent').value, images: selectedImages, votingOptions: votingOptionsData 
+    content: document.getElementById('evContent').value, images: selectedImages, votingOptions: votingOptionsData,
+    isPinned: isPinned
   };
   
   if (isEditing) payload.eventId = window.editingEventId;
@@ -366,7 +368,6 @@ function renderMySeatCard(boxEl, entries) {
   }
 }
 
-// 🌟 高質感 VIP 報到卡（依是否為桌次活動自動切換顯示「專屬席次」或「活動場次」）
 function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   if (!boxEl || !evt) return;
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
@@ -547,12 +548,23 @@ async function loadEvents() {
             : `<span class="bg-[#F2EFE9] text-[#8C7E6A] text-[11px] font-bold px-2.5 py-1 rounded-full">資格不符</span>`;
         }
 
+        // 🌟 置頂活動專屬徽章與金色外框強調
+        const pinnedBadgeHtml = evt.isPinned
+          ? `<span class="inline-flex items-center gap-0.5 bg-[#1B2A4A] text-[#F2DCAB] border border-[#C8A96E] text-[10px] font-black px-2.5 py-0.5 rounded-full tracking-wider">📌 置頂</span>`
+          : '';
+        const cardBorderClass = evt.isPinned
+          ? 'border-[#C8A96E] ring-1 ring-[#C8A96E]/30'
+          : 'border-[#E6DDD0]';
+
         container.innerHTML += `
-          <div onclick="openEventDetail('${evt.id}', ${isEligible})" class="bg-white rounded-[24px] shadow-[0_10px_28px_-12px_rgba(27,42,74,0.12)] border border-[#E6DDD0] overflow-hidden cursor-pointer transform transition active:scale-[0.98] hover:border-[#C8A96E] mb-4 relative">
+          <div onclick="openEventDetail('${evt.id}', ${isEligible})" class="bg-white rounded-[24px] shadow-[0_10px_28px_-12px_rgba(27,42,74,0.12)] border ${cardBorderClass} overflow-hidden cursor-pointer transform transition active:scale-[0.98] hover:border-[#C8A96E] mb-4 relative">
             ${coverHtml}
             <div class="p-5">
-              <div class="flex items-center justify-between gap-2 mb-2">
-                <span class="inline-block bg-[#FAF8F5] text-[#A8894D] border border-[#E6DDD0] text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider">${escapeHtml(evt.type || '活動')}・限 ${escapeHtml(evt.targetRoles || '全體')}</span>
+              <div class="flex items-center justify-between gap-2 mb-2 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${pinnedBadgeHtml}
+                  <span class="inline-block bg-[#FAF8F5] text-[#A8894D] border border-[#E6DDD0] text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider">${escapeHtml(evt.type || '活動')}・限 ${escapeHtml(evt.targetRoles || '全體')}</span>
+                </div>
                 ${statusHtml}
               </div>
               <h3 class="text-[#1B2A4A] font-black text-lg leading-snug mb-3 tracking-tight">${escapeHtml(evt.title || '未命名')}</h3>
@@ -755,7 +767,6 @@ function openEventDetail(eventId, isEligible) {
 
 function closeEventModal() { document.getElementById('eventModal').classList.add('hidden'); activeEventContext = null; }
 
-// 🌟 活動報到頁：支援所有非問卷活動，並依活動自動展開／隱藏席次檢索
 let checkinSeatingEntries = [];
 let activeCheckinEventId = "";
 
@@ -781,7 +792,6 @@ async function initCheckinTab(forceReload = false) {
     } catch(e) {}
   }
 
-  // 載入所有可現場報到的活動（排除純問卷／投票）
   const checkinEvents = (window.allEvents || []).filter(e => {
     const t = String(e.type || '');
     return !t.includes('問卷') && !t.includes('投票');
@@ -815,7 +825,6 @@ function onCheckinEventChange() {
   activeCheckinEventId = evt ? evt.id : "";
   checkinSeatingEntries = evt ? extractSeatingEntries(evt.extraData) : [];
 
-  // 🌟 核心判斷：僅於「聚餐」或「已設定桌次」的活動才展開席次檢索
   const hasSeating = !!(evt && (String(evt.type || '').includes('聚餐') || checkinSeatingEntries.length > 0));
 
   if (headerTitle) {
