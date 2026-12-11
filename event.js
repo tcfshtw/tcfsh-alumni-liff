@@ -1,4 +1,4 @@
-// 檔案：event.js (v24.0 聚餐自動帶出桌次 + 僅限參與名單即時搜尋 + 現場報到速查)
+// 檔案：event.js (v33.0 報到依活動展開席次檢索 + 全站時尚暖色卡片視覺)
 
 // 🛡️ 基礎資安防護：HTML 字元跳脫，防止 XSS 攻擊
 function escapeHtml(str) {
@@ -288,9 +288,9 @@ async function submitCreateEvent() {
       toggleRoleInput(); toggleAdminVotingSection(); 
       
       window.editingEventId = null;
-      document.getElementById('createEventFormTitle').innerHTML = `<span class="bg-red-100 p-1.5 rounded-lg text-red-700">📅</span> 建立專屬活動`;
+      document.getElementById('createEventFormTitle').innerText = "建立專屬活動";
       btn.innerText = "極速建立活動";
-      btn.className = "w-full bg-red-700 text-white font-bold py-4 rounded-xl shadow-lg mt-4 text-lg hover:bg-red-800 transition active:scale-95 border-b-4 border-red-900";
+      btn.className = "w-full bg-[#1B2A4A] text-[#F2DCAB] font-black py-4 rounded-2xl shadow-lg mt-4 text-base tracking-[0.14em] hover:bg-[#253860] transition active:scale-[0.98]";
       
       loadAdminEvents(); 
       loadEvents();
@@ -314,7 +314,6 @@ function checkEligibility(targetRole, targetCohortStr) {
   return false;
 }
 
-// 🌟 解析聚餐活動的桌次名單（嚴格只取出有填寫姓名的實際參與者）
 function extractSeatingEntries(extraData) {
   let entries = [];
   if (!extraData) return entries;
@@ -339,7 +338,6 @@ function extractSeatingEntries(extraData) {
   return entries;
 }
 
-// 🌟 渲染本人座位卡片（自動比對已登入會員姓名）
 function renderMySeatCard(boxEl, entries) {
   if (!boxEl) return;
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
@@ -352,13 +350,13 @@ function renderMySeatCard(boxEl, entries) {
   const matched = entries.filter(e => e.name.includes(myName) || myName.includes(e.name));
   if (matched.length > 0) {
     const seatsHtml = matched.map(m => `
-      <div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border border-purple-100 shadow-sm mt-2">
-        <span class="font-bold text-gray-800 text-sm">${escapeHtml(m.name)}</span>
-        <span class="bg-purple-600 text-white text-xs font-black px-3 py-1 rounded-full">${escapeHtml(m.tableName)} 第 ${m.seatNum} 號</span>
+      <div class="flex items-center justify-between bg-[#FAF8F5] px-3.5 py-2.5 rounded-xl border border-[#E6DDD0] mt-2">
+        <span class="font-bold text-[#1B2A4A] text-sm">${escapeHtml(m.name)}</span>
+        <span class="bg-[#1B2A4A] text-[#F2DCAB] text-xs font-black px-3 py-1 rounded-full">${escapeHtml(m.tableName)}・第 ${m.seatNum} 席</span>
       </div>
     `).join('');
     boxEl.innerHTML = `
-      <div class="text-xs font-bold text-purple-800">🎉 系統已自動為您找到座位：</div>
+      <div class="text-xs font-bold text-[#A8894D] tracking-wider">系統已自動為您找到專屬席次</div>
       ${seatsHtml}
     `;
     boxEl.classList.remove('hidden');
@@ -368,8 +366,63 @@ function renderMySeatCard(boxEl, entries) {
   }
 }
 
-// 🌟 共用即時搜尋渲染器（僅顯示本場參與名單，絕不亂跳）
-function renderSeatSearchResults(containerEl, entries, keyword) {
+// 🌟 高質感 VIP 報到卡（依是否為桌次活動自動切換顯示「專屬席次」或「活動場次」）
+function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
+  if (!boxEl || !evt) return;
+  const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
+  const myRole = window.currentUserProfile && window.currentUserProfile.role ? String(window.currentUserProfile.role).trim() : '校友貴賓';
+  if (!myName) {
+    boxEl.classList.add('hidden');
+    boxEl.innerHTML = '';
+    return;
+  }
+
+  const matched = hasSeating ? entries.filter(e => e.name.includes(myName) || myName.includes(e.name)) : [];
+  const seatInfo = matched.length > 0 ? matched[0] : null;
+  const displayGuestName = seatInfo ? seatInfo.name : myName;
+
+  const rightLabel = hasSeating ? '專屬席次' : '活動類型';
+  const rightValue = hasSeating
+    ? (seatInfo ? `${seatInfo.tableName}・第 ${seatInfo.seatNum} 席` : '現場彈性席位')
+    : (evt.type || '一般活動');
+
+  const isChecked = !!evt.userCheckedIn;
+  const timeLabel = evt.checkinTime ? evt.checkinTime.slice(-5) : '';
+
+  const actionAreaHtml = isChecked
+    ? `<div class="w-full py-3.5 px-4 rounded-xl bg-[#C8A96E]/20 border border-[#DFC38C]/50 text-[#F3E1B8] font-bold text-sm flex items-center justify-center gap-2 tracking-wider">
+         <svg class="w-4 h-4 text-[#DFC38C]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+         <span>已完成報到${timeLabel ? `（${escapeHtml(timeLabel)}）` : ''}</span>
+       </div>`
+    : `<button type="button" id="vipSelfCheckinBtn" onclick="submitCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', '${escapeHtml(seatInfo ? seatInfo.tableName : '')}', '${seatInfo ? seatInfo.seatNum : ''}', true, this)" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-sm tracking-[0.14em] shadow-lg hover:brightness-105 active:scale-[0.98] transition flex items-center justify-center gap-2">
+         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+         <span>立即完成報到</span>
+       </button>`;
+
+  boxEl.innerHTML = `
+    <div class="relative rounded-2xl bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#15213B] p-5 text-white shadow-[0_12px_30px_-10px_rgba(27,42,74,0.45)] border border-[#C8A96E]/40 overflow-hidden">
+      <div class="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-[#C8A96E]/10 pointer-events-none"></div>
+      <div class="flex items-center justify-between mb-4">
+        <span class="text-[10px] font-bold tracking-[0.22em] text-[#DFC38C] uppercase">${hasSeating ? 'GUEST PASS' : 'EVENT PASS'}</span>
+        <span class="text-[11px] font-bold text-[#E8D7B3] bg-white/10 border border-[#DFC38C]/30 px-2.5 py-0.5 rounded-full">${escapeHtml(myRole)}</span>
+      </div>
+      <div class="flex items-end justify-between gap-3 pb-4 mb-4 border-b border-white/10">
+        <div>
+          <p class="text-[11px] text-white/60 mb-0.5">貴賓姓名</p>
+          <p class="text-xl font-black tracking-wide text-white">${escapeHtml(displayGuestName)}</p>
+        </div>
+        <div class="text-right">
+          <p class="text-[11px] text-white/60 mb-0.5">${rightLabel}</p>
+          <p class="text-sm font-black text-[#E8C988] tracking-wide">${escapeHtml(rightValue)}</p>
+        </div>
+      </div>
+      ${actionAreaHtml}
+    </div>
+  `;
+  boxEl.classList.remove('hidden');
+}
+
+function renderSeatSearchResults(containerEl, entries, keyword, checkinEventId = null) {
   if (!containerEl) return;
   const q = keyword ? keyword.trim().toLowerCase() : '';
   if (!q) {
@@ -378,19 +431,82 @@ function renderSeatSearchResults(containerEl, entries, keyword) {
   }
   const matches = entries.filter(e => e.name.toLowerCase().includes(q) || e.tableName.toLowerCase().includes(q));
   if (matches.length === 0) {
-    containerEl.innerHTML = `<p class="text-xs text-gray-400 text-center py-2">查無符合「${escapeHtml(keyword.trim())}」的本場名單</p>`;
+    containerEl.innerHTML = `<p class="text-xs text-[#9E907C] text-center py-3">查無符合「${escapeHtml(keyword.trim())}」的本場名單</p>`;
     return;
   }
-  containerEl.innerHTML = matches.map(m => `
-    <div class="flex items-center justify-between bg-gray-50 px-3 py-2.5 rounded-xl border border-gray-200">
-      <span class="font-bold text-gray-800 text-sm">${escapeHtml(m.name)}</span>
-      <span class="bg-blue-700 text-white text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">${escapeHtml(m.tableName)}・第 ${m.seatNum} 號</span>
-    </div>
-  `).join('');
+
+  if (checkinEventId) {
+    containerEl.innerHTML = matches.map(m => `
+      <div class="flex items-center justify-between gap-2 bg-white px-4 py-3 rounded-2xl border border-[#E7DFD2] shadow-sm">
+        <div class="min-w-0">
+          <div class="font-bold text-[#1B2A4A] text-sm truncate">${escapeHtml(m.name)}</div>
+          <div class="text-[11px] font-bold text-[#A8894D] mt-0.5">${escapeHtml(m.tableName)}・第 ${m.seatNum} 席</div>
+        </div>
+        <button type="button" onclick="submitCheckinAction('${escapeHtml(checkinEventId)}', '${escapeHtml(m.name)}', '${escapeHtml(m.tableName)}', '${m.seatNum}', false, this)" class="shrink-0 px-3.5 py-1.5 rounded-full bg-[#1B2A4A] text-[#F2DCAB] text-xs font-bold tracking-wider hover:bg-[#273B66] active:scale-95 transition">
+          報到
+        </button>
+      </div>
+    `).join('');
+  } else {
+    containerEl.innerHTML = matches.map(m => `
+      <div class="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-[#E6DDD0]">
+        <span class="font-bold text-[#1B2A4A] text-sm">${escapeHtml(m.name)}</span>
+        <span class="bg-[#1B2A4A] text-[#F2DCAB] text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">${escapeHtml(m.tableName)}・第 ${m.seatNum} 席</span>
+      </div>
+    `).join('');
+  }
+}
+
+async function submitCheckinAction(eventId, guestName, tableName, seatNum, isSelf, btnEl) {
+  if (!eventId) return;
+  const origHtml = btnEl ? btnEl.innerHTML : '';
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerText = '報到中...';
+  }
+
+  try {
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'submitCheckin',
+        eventId: eventId,
+        lineUserId: currentUserLineId,
+        guestName: guestName,
+        tableName: tableName,
+        seatNum: seatNum,
+        isSelf: isSelf
+      })
+    });
+    const result = await response.json();
+    if (result.status === 'success') {
+      if (isSelf) {
+        const evt = (window.allEvents || []).find(e => e.id === eventId);
+        if (evt) {
+          evt.userCheckedIn = true;
+          evt.checkinTime = result.checkinTime || '';
+          const hasSeating = String(evt.type || '').includes('聚餐') || checkinSeatingEntries.length > 0;
+          renderCheckinVipCard(document.getElementById('checkinMySeatBox'), evt, checkinSeatingEntries, hasSeating);
+        }
+      } else if (btnEl) {
+        btnEl.className = "shrink-0 px-3.5 py-1.5 rounded-full bg-[#E8F5EE] text-[#1D6F42] border border-[#B7DFC8] text-xs font-bold tracking-wider";
+        btnEl.innerText = `✓ 已報到`;
+      }
+    } else {
+      alert("❌ " + (result.message || "報到失敗"));
+      if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origHtml; }
+    }
+  } catch (e) {
+    alert("❌ 連線異常，請稍後再試");
+    if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origHtml; }
+  }
 }
 
 async function loadEvents() {
-  const container = document.getElementById('eventsListContainer'); container.innerHTML = '<p class="text-center text-gray-500 py-4">同步中...</p>';
+  const container = document.getElementById('eventsListContainer');
+  container.innerHTML = '<p class="text-center text-[#8C7E6A] text-sm py-8 font-bold tracking-wider">活動同步中...</p>';
   try {
     const payload = { action: 'getEvents', callerId: currentUserLineId }; 
     const response = await fetch(GAS_API_URL, { 
@@ -402,7 +518,10 @@ async function loadEvents() {
     const result = await response.json();
     if (result.status === 'success') {
       window.allEvents = result.events;
-      if (result.events.length === 0) { container.innerHTML = '<p class="text-center text-gray-500 py-4">目前沒有活動</p>'; return; }
+      if (result.events.length === 0) {
+        container.innerHTML = '<p class="text-center text-[#8C7E6A] text-sm py-8 font-bold">目前尚無近期活動</p>';
+        return;
+      }
       container.innerHTML = '';
       result.events.forEach(evt => {
         const urlArray = evt.imageUrls ? String(evt.imageUrls).split(',') : [];
@@ -410,8 +529,8 @@ async function loadEvents() {
         const coverImg = getDriveThumbnailUrl(coverImgRaw);
         
         const coverHtml = coverImg 
-          ? `<div class="w-full bg-gray-100 flex justify-center items-center"><img src="${coverImg}" class="w-full h-auto block object-contain" alt="${escapeHtml(evt.title || '活動圖片')}"></div>`
-          : `<div class="h-16 w-full bg-gradient-to-r from-blue-900 to-blue-700"></div>`;
+          ? `<div class="w-full bg-[#F5F2EC] flex justify-center items-center border-b border-[#ECE4D8]"><img src="${coverImg}" class="w-full h-auto block object-contain" alt="${escapeHtml(evt.title || '活動圖片')}"></div>`
+          : `<div class="h-14 w-full bg-gradient-to-r from-[#1B2A4A] via-[#273B66] to-[#1B2A4A] flex items-center px-5"><span class="text-[10px] font-bold tracking-[0.24em] text-[#DFC38C] uppercase">TCFSH ALUMNI EVENT</span></div>`;
         
         let statusHtml = '';
         const isPassed = evt.deadline && new Date() > new Date(evt.deadline);
@@ -419,28 +538,33 @@ async function loadEvents() {
         const isSurveyOrVote = String(evt.type).includes('問卷') || String(evt.type).includes('投票');
         
         if (evt.userParticipated) {
-          statusHtml = `<span class="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-1 rounded">✅ 已${isSurveyOrVote ? '投票' : '報名'}</span>`;
+          statusHtml = `<span class="bg-[#EDF2FA] text-[#1B2A4A] border border-[#CFDCEF] text-[11px] font-bold px-2.5 py-1 rounded-full">✓ 已${isSurveyOrVote ? '投票' : '報名'}</span>`;
         } else if (isPassed) {
-          statusHtml = `<span class="bg-red-100 text-red-700 text-xs font-bold px-2 py-1 rounded">已截止</span>`;
+          statusHtml = `<span class="bg-[#FDF2F2] text-[#9F3A38] border border-[#F5DCDC] text-[11px] font-bold px-2.5 py-1 rounded-full">已截止</span>`;
         } else {
-          statusHtml = isEligible ? `<span class="bg-green-100 text-green-700 text-xs font-bold px-2 py-1 rounded">✅ 可參與</span>` : `<span class="bg-gray-200 text-gray-500 text-xs font-bold px-2 py-1 rounded">🚫 資格不符</span>`;
+          statusHtml = isEligible
+            ? `<span class="bg-[#EEF7F2] text-[#1D6F42] border border-[#CBE7D6] text-[11px] font-bold px-2.5 py-1 rounded-full">開放參與</span>`
+            : `<span class="bg-[#F2EFE9] text-[#8C7E6A] text-[11px] font-bold px-2.5 py-1 rounded-full">資格不符</span>`;
         }
 
         container.innerHTML += `
-          <div onclick="openEventDetail('${evt.id}', ${isEligible})" class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden cursor-pointer transform transition active:scale-95 mb-4 relative">
+          <div onclick="openEventDetail('${evt.id}', ${isEligible})" class="bg-white rounded-[24px] shadow-[0_10px_28px_-12px_rgba(27,42,74,0.12)] border border-[#E6DDD0] overflow-hidden cursor-pointer transform transition active:scale-[0.98] hover:border-[#C8A96E] mb-4 relative">
             ${coverHtml}
-            <div class="p-4">
-              <span class="inline-block bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mb-1.5">${escapeHtml(evt.type || '活動')} | 限：${escapeHtml(evt.targetRoles || '無')}</span>
-              <h3 class="text-gray-900 font-bold text-lg leading-snug mb-2">${escapeHtml(evt.title || '未命名')}</h3>
-              <div class="flex justify-between items-center pt-2 border-t border-gray-100">
-                <span class="text-xs text-gray-500">🕒 ${escapeHtml(String(evt.date || '').replace('T', ' '))}</span>
+            <div class="p-5">
+              <div class="flex items-center justify-between gap-2 mb-2">
+                <span class="inline-block bg-[#FAF8F5] text-[#A8894D] border border-[#E6DDD0] text-[10px] font-bold px-2.5 py-0.5 rounded-full tracking-wider">${escapeHtml(evt.type || '活動')}・限 ${escapeHtml(evt.targetRoles || '全體')}</span>
                 ${statusHtml}
+              </div>
+              <h3 class="text-[#1B2A4A] font-black text-lg leading-snug mb-3 tracking-tight">${escapeHtml(evt.title || '未命名')}</h3>
+              <div class="flex items-center justify-between pt-3 border-t border-[#F0EAE0] text-xs text-[#7D7160] font-bold">
+                <span>🕒 ${escapeHtml(String(evt.date || '').replace('T', ' ').slice(0, 16))}</span>
+                <span class="text-[#A8894D] text-[11px]">查看詳情 →</span>
               </div>
             </div>
           </div>`;
       });
     }
-  } catch(err) { container.innerHTML = '<p class="text-center text-red-500">載入失敗</p>'; }
+  } catch(err) { container.innerHTML = '<p class="text-center text-rose-600 text-sm py-6 font-bold">載入失敗，請重試</p>'; }
 }
 
 let activeEventContext = null;
@@ -476,11 +600,10 @@ function openEventDetail(eventId, isEligible) {
       imgBox.classList.remove('hidden');
       urlArray.forEach(url => { 
         const thumbUrl = getDriveThumbnailUrl(url); 
-        imgBox.innerHTML += `<img src="${thumbUrl}" class="w-full h-auto max-h-[70vh] object-contain flex-shrink-0 snap-center cursor-pointer shadow-sm rounded bg-black/20" onclick="window.open('${url}', '_blank')">`; 
+        imgBox.innerHTML += `<img src="${thumbUrl}" class="w-full h-auto max-h-[70vh] object-contain flex-shrink-0 snap-center cursor-pointer shadow-sm rounded-xl bg-black/20" onclick="window.open('${url}', '_blank')">`; 
       });
     } else { imgBox.classList.add('hidden'); }
 
-    // 🌟 聚餐活動桌次查詢區塊初始化
     const seatingLookupSection = document.getElementById('modalSeatingLookupSection');
     const modalSeatSearchInput = document.getElementById('modalSeatSearchInput');
     const modalSeatSearchResults = document.getElementById('modalSeatSearchResults');
@@ -519,46 +642,46 @@ function openEventDetail(eventId, isEligible) {
       const isLegacyFormat = options.length > 0 && options[0] && options[0].qType === undefined;
 
       if (isLegacyFormat) {
-        voteSectionTitle.innerText = "🔘 請選擇您的方案 (舊版相容模式)";
-        notice.innerText = "💡 這是早期的單選活動，送出將覆蓋舊選擇。";
+        voteSectionTitle.innerText = "請選擇您的方案 (舊版相容模式)";
+        notice.innerText = "這是早期的單選活動，送出將覆蓋舊選擇";
         
         let answersHtml = '';
         options.forEach((opt, idx) => {
           if(typeof opt !== 'object') return; 
           const thumbOptUrl = opt.imgUrl ? getDriveThumbnailUrl(opt.imgUrl) : '';
-          const imgHtml = thumbOptUrl ? `<img src="${thumbOptUrl}" class="w-16 h-16 object-contain bg-gray-50 rounded ml-3 cursor-pointer shadow-sm border border-gray-200" onclick="window.open('${opt.imgUrl}', '_blank'); event.preventDefault();">` : '';
+          const imgHtml = thumbOptUrl ? `<img src="${thumbOptUrl}" class="w-16 h-16 object-contain bg-[#FAF8F5] rounded-lg ml-3 cursor-pointer shadow-sm border border-[#E6DDD0]" onclick="window.open('${opt.imgUrl}', '_blank'); event.preventDefault();">` : '';
           
           answersHtml += `
             <label class="relative block cursor-pointer group mb-3">
               <input type="radio" name="voteOption_legacy" value="${escapeHtml(opt.title || '選項')}" class="peer sr-only">
-              <div class="rounded-xl border-2 border-gray-100 bg-white p-3 transition-all peer-checked:border-purple-600 peer-checked:bg-purple-50 flex items-center justify-between shadow-sm hover:border-purple-200">
+              <div class="rounded-2xl border border-[#E6DDD0] bg-white p-3.5 transition-all peer-checked:border-[#1B2A4A] peer-checked:bg-[#FAF8F5] flex items-center justify-between shadow-sm">
                 <div class="flex items-center">
-                    <div class="w-5 h-5 rounded-full border-2 border-gray-300 flex items-center justify-center mr-3 peer-checked:border-purple-600 transition-colors">
-                      <div class="w-2.5 h-2.5 bg-purple-600 rounded-full scale-0 peer-checked:scale-100 transition-transform duration-200"></div>
+                    <div class="w-5 h-5 rounded-full border-2 border-[#C8A96E] flex items-center justify-center mr-3 peer-checked:border-[#1B2A4A] transition-colors">
+                      <div class="w-2.5 h-2.5 bg-[#1B2A4A] rounded-full scale-0 peer-checked:scale-100 transition-transform duration-200"></div>
                     </div>
                     <div>
-                        <div class="text-gray-700 font-bold text-sm peer-checked:text-purple-900">${escapeHtml(opt.title || '未命名選項')}</div>
-                        <div class="text-xs text-gray-500">${escapeHtml(opt.desc || '')}</div>
+                        <div class="text-[#1B2A4A] font-bold text-sm">${escapeHtml(opt.title || '未命名選項')}</div>
+                        <div class="text-xs text-[#8C7E6A]">${escapeHtml(opt.desc || '')}</div>
                     </div>
                 </div>
                 ${imgHtml}
               </div>
             </label>`;
         });
-        if (answersHtml) voteList.innerHTML = `<div class="p-5 border border-gray-100 rounded-2xl mb-5 bg-white shadow-sm">${answersHtml}</div>`;
+        if (answersHtml) voteList.innerHTML = `<div class="p-5 border border-[#E6DDD0] rounded-[22px] mb-5 bg-white shadow-sm">${answersHtml}</div>`;
         
       } else {
-        voteSectionTitle.innerText = "📝 請填寫以下問卷/投票";
-        notice.innerText = "💡 再次送出將會覆蓋您的舊答案。";
+        voteSectionTitle.innerText = "請填寫以下問卷／投票";
+        notice.innerText = "再次送出將會覆蓋您的舊答案";
 
         options.forEach((opt, idx) => {
           if(typeof opt !== 'object') return;
           const thumbOptUrl = opt.imgUrl ? getDriveThumbnailUrl(opt.imgUrl) : '';
-          const imgHtml = thumbOptUrl ? `<img src="${thumbOptUrl}" class="w-full h-auto max-h-80 object-contain bg-gray-50 rounded-lg mt-2 mb-4 cursor-pointer shadow-sm border border-gray-200" onclick="window.open('${opt.imgUrl}', '_blank'); event.preventDefault();">` : '';
+          const imgHtml = thumbOptUrl ? `<img src="${thumbOptUrl}" class="w-full h-auto max-h-80 object-contain bg-[#FAF8F5] rounded-xl mt-2 mb-4 cursor-pointer shadow-sm border border-[#E6DDD0]" onclick="window.open('${opt.imgUrl}', '_blank'); event.preventDefault();">` : '';
           
           let answersHtml = '';
           if (opt.qType === 'text') {
-            answersHtml = `<input type="text" name="voteOption_${idx}" data-title="${escapeHtml(opt.title || '簡答題')}" class="w-full border-b-2 border-gray-300 p-2 outline-none text-gray-800 focus:border-purple-600 transition bg-transparent" placeholder="您的回答">`;
+            answersHtml = `<input type="text" name="voteOption_${idx}" data-title="${escapeHtml(opt.title || '簡答題')}" class="w-full border-b-2 border-[#DFD5C5] p-2 outline-none text-[#1B2A4A] font-bold focus:border-[#B89758] transition bg-transparent" placeholder="請輸入您的回答">`;
           } else {
             const ansArray = Array.isArray(opt.answers) ? opt.answers : [];
             const isCheckbox = (opt.qType === 'checkbox');
@@ -569,31 +692,31 @@ function openEventDetail(eventId, isEligible) {
                
                if (isCheckbox) {
                  indicatorHtml = `
-                   <div class="w-5 h-5 rounded-md border-2 border-gray-300 flex items-center justify-center mr-3 peer-checked:border-purple-600 peer-checked:bg-purple-600 transition-colors">
-                     <svg class="w-3 h-3 text-white opacity-0 peer-checked:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
+                   <div class="w-5 h-5 rounded-md border-2 border-[#C8A96E] flex items-center justify-center mr-3 peer-checked:border-[#1B2A4A] peer-checked:bg-[#1B2A4A] transition-colors">
+                     <svg class="w-3 h-3 text-[#F2DCAB] opacity-0 peer-checked:opacity-100 transition-opacity" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"></path></svg>
                    </div>`;
                } else {
                  indicatorHtml = `
-                   <div class="w-5 h-5 rounded-full border-2 border-gray-300 flex items-center justify-center mr-3 peer-checked:border-purple-600 transition-colors">
-                     <div class="w-2.5 h-2.5 bg-purple-600 rounded-full scale-0 peer-checked:scale-100 transition-transform duration-200"></div>
+                   <div class="w-5 h-5 rounded-full border-2 border-[#C8A96E] flex items-center justify-center mr-3 peer-checked:border-[#1B2A4A] transition-colors">
+                     <div class="w-2.5 h-2.5 bg-[#1B2A4A] rounded-full scale-0 peer-checked:scale-100 transition-transform duration-200"></div>
                    </div>`;
                }
                
                answersHtml += `
                  <label class="relative block cursor-pointer group mb-3">
                    <input type="${inputType}" name="voteOption_${idx}" value="${escapeHtml(ans)}" class="peer sr-only">
-                   <div class="rounded-xl border-2 border-gray-100 bg-white p-3 transition-all duration-300 peer-checked:border-purple-600 peer-checked:bg-purple-50 peer-checked:shadow-sm hover:border-purple-200 flex items-center">
+                   <div class="rounded-2xl border border-[#E6DDD0] bg-white p-3.5 transition-all duration-200 peer-checked:border-[#1B2A4A] peer-checked:bg-[#FAF8F5] peer-checked:shadow-sm hover:border-[#C8A96E] flex items-center">
                      ${indicatorHtml}
-                     <span class="text-gray-700 font-bold text-sm peer-checked:text-purple-900 transition-colors">${escapeHtml(ans)}</span>
+                     <span class="text-[#1B2A4A] font-bold text-sm transition-colors">${escapeHtml(ans)}</span>
                    </div>
                  </label>`;
             });
           }
 
           voteList.innerHTML += `
-            <div class="p-5 border border-gray-100 rounded-2xl mb-5 bg-white shadow-sm">
-              <div class="font-bold text-gray-800 text-lg mb-1 leading-tight"><span class="text-purple-600 mr-1">${idx+1}.</span> ${escapeHtml(opt.title || '未命名題目')}</div>
-              ${opt.desc ? `<div class="text-xs text-gray-500 mb-3">${escapeHtml(opt.desc)}</div>` : ''}
+            <div class="p-5 border border-[#E6DDD0] rounded-[22px] mb-5 bg-white shadow-sm">
+              <div class="font-black text-[#1B2A4A] text-base mb-1 leading-tight"><span class="text-[#A8894D] mr-1.5">${idx+1}.</span>${escapeHtml(opt.title || '未命名題目')}</div>
+              ${opt.desc ? `<div class="text-xs text-[#8C7E6A] mb-3">${escapeHtml(opt.desc)}</div>` : ''}
               ${imgHtml}
               <div class="mt-4">${answersHtml}</div>
             </div>`;
@@ -610,18 +733,18 @@ function openEventDetail(eventId, isEligible) {
     const isPassed = evt.deadline && new Date() > new Date(evt.deadline);
 
     if (isPassed) {
-      btn.disabled = true; btn.className = "w-full bg-red-800 text-gray-300 font-bold py-4 rounded-xl cursor-not-allowed";
-      btn.innerText = "🚫 已超過截止日期";
+      btn.disabled = true; btn.className = "w-full bg-[#9F3A38]/40 text-white/80 font-bold py-4 rounded-2xl cursor-not-allowed";
+      btn.innerText = "已超過截止日期";
     } else if (isEligible) {
-      btn.disabled = false; btn.className = "w-full bg-red-600 hover:bg-red-700 text-white font-bold py-4 rounded-xl shadow-md transition active:scale-95";
+      btn.disabled = false; btn.className = "w-full bg-gradient-to-r from-[#1B2A4A] to-[#273B66] hover:brightness-110 text-[#F2DCAB] font-black py-4 rounded-2xl shadow-lg transition active:scale-[0.98] tracking-widest";
       if (evt.userParticipated) {
-        btn.innerText = isSurveyOrVote ? "✏️ 修改我的問卷" : "✏️ 修改我的報名";
+        btn.innerText = isSurveyOrVote ? "修改我的問卷" : "修改我的報名";
       } else {
-        btn.innerText = isSurveyOrVote ? "📤 確定送出" : "🎟️ 確定送出報名";
+        btn.innerText = isSurveyOrVote ? "確定送出問卷" : "確定送出報名";
       }
     } else {
-      btn.disabled = true; btn.className = "w-full bg-gray-300 text-gray-500 font-bold py-4 rounded-xl cursor-not-allowed";
-      btn.innerText = "🚫 您的身分/屆數不符";
+      btn.disabled = true; btn.className = "w-full bg-[#E2D8C8] text-[#8C7E6A] font-bold py-4 rounded-2xl cursor-not-allowed";
+      btn.innerText = "您的身分／屆數不符";
     }
 
     document.getElementById('eventModal').classList.remove('hidden');
@@ -632,18 +755,20 @@ function openEventDetail(eventId, isEligible) {
 
 function closeEventModal() { document.getElementById('eventModal').classList.add('hidden'); activeEventContext = null; }
 
-// 🌟 活動報到頁：現場桌次速查引擎
+// 🌟 活動報到頁：支援所有非問卷活動，並依活動自動展開／隱藏席次檢索
 let checkinSeatingEntries = [];
+let activeCheckinEventId = "";
 
 async function initCheckinTab(forceReload = false) {
   const selectEl = document.getElementById('checkinEventSelect');
   const mySeatBox = document.getElementById('checkinMySeatBox');
+  const searchWrapper = document.getElementById('checkinSeatingSearchWrapper');
   const resultsEl = document.getElementById('checkinSeatSearchResults');
   const inputEl = document.getElementById('checkinSeatSearchInput');
   if (!selectEl) return;
 
   if (forceReload || !window.allEvents || window.allEvents.length === 0) {
-    selectEl.innerHTML = '<option value="">載入聚餐活動中...</option>';
+    selectEl.innerHTML = '<option value="">載入活動場次中...</option>';
     try {
       const res = await fetch(GAS_API_URL, {
         method: 'POST',
@@ -656,16 +781,23 @@ async function initCheckinTab(forceReload = false) {
     } catch(e) {}
   }
 
-  const diningEvents = (window.allEvents || []).filter(e => String(e.type || '').includes('聚餐'));
-  if (diningEvents.length === 0) {
-    selectEl.innerHTML = '<option value="">目前尚無聚餐活動</option>';
+  // 載入所有可現場報到的活動（排除純問卷／投票）
+  const checkinEvents = (window.allEvents || []).filter(e => {
+    const t = String(e.type || '');
+    return !t.includes('問卷') && !t.includes('投票');
+  });
+
+  if (checkinEvents.length === 0) {
+    selectEl.innerHTML = '<option value="">目前尚無可報到活動</option>';
     checkinSeatingEntries = [];
+    activeCheckinEventId = "";
     if (mySeatBox) mySeatBox.classList.add('hidden');
+    if (searchWrapper) searchWrapper.classList.add('hidden');
     if (resultsEl) resultsEl.innerHTML = '';
     return;
   }
 
-  selectEl.innerHTML = diningEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split('T')[0])})</option>`).join('');
+  selectEl.innerHTML = checkinEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split('T')[0])})</option>`).join('');
   if (inputEl) inputEl.value = '';
   onCheckinEventChange();
 }
@@ -673,24 +805,46 @@ async function initCheckinTab(forceReload = false) {
 function onCheckinEventChange() {
   const selectEl = document.getElementById('checkinEventSelect');
   const mySeatBox = document.getElementById('checkinMySeatBox');
+  const searchWrapper = document.getElementById('checkinSeatingSearchWrapper');
+  const headerTitle = document.getElementById('checkinHeaderTitle');
   const resultsEl = document.getElementById('checkinSeatSearchResults');
   const inputEl = document.getElementById('checkinSeatSearchInput');
   if (!selectEl) return;
 
   const evt = (window.allEvents || []).find(e => e.id === selectEl.value);
+  activeCheckinEventId = evt ? evt.id : "";
   checkinSeatingEntries = evt ? extractSeatingEntries(evt.extraData) : [];
-  renderMySeatCard(mySeatBox, checkinSeatingEntries);
-  if (inputEl && inputEl.value.trim()) {
-    renderSeatSearchResults(resultsEl, checkinSeatingEntries, inputEl.value);
-  } else if (resultsEl) {
-    resultsEl.innerHTML = checkinSeatingEntries.length === 0
-      ? '<p class="text-xs text-gray-400 text-center py-2">本場活動尚未公布桌次名單</p>'
-      : '';
+
+  // 🌟 核心判斷：僅於「聚餐」或「已設定桌次」的活動才展開席次檢索
+  const hasSeating = !!(evt && (String(evt.type || '').includes('聚餐') || checkinSeatingEntries.length > 0));
+
+  if (headerTitle) {
+    headerTitle.innerText = hasSeating ? '貴賓報到與席次導覽' : '活動現場貴賓報到';
+  }
+
+  if (searchWrapper) {
+    if (hasSeating) searchWrapper.classList.remove('hidden');
+    else searchWrapper.classList.add('hidden');
+  }
+
+  renderCheckinVipCard(mySeatBox, evt, checkinSeatingEntries, hasSeating);
+
+  if (hasSeating) {
+    if (inputEl && inputEl.value.trim()) {
+      renderSeatSearchResults(resultsEl, checkinSeatingEntries, inputEl.value, activeCheckinEventId);
+    } else if (resultsEl) {
+      resultsEl.innerHTML = checkinSeatingEntries.length === 0
+        ? '<p class="text-xs text-[#9E907C] text-center py-2">本場活動尚未公布桌次名單</p>'
+        : '';
+    }
+  } else {
+    if (inputEl) inputEl.value = '';
+    if (resultsEl) resultsEl.innerHTML = '';
   }
 }
 
 function filterCheckinSeating(keyword) {
-  renderSeatSearchResults(document.getElementById('checkinSeatSearchResults'), checkinSeatingEntries, keyword);
+  renderSeatSearchResults(document.getElementById('checkinSeatSearchResults'), checkinSeatingEntries, keyword, activeCheckinEventId);
 }
 
 async function submitUserAction() {
