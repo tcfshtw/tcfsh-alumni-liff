@@ -23,7 +23,6 @@
 </head>
 <body class="bg-[#F5F2EC] min-h-screen font-sans text-[#1B2A4A] antialiased">
 
-  <!-- 🌟 典雅深海藍 × 香檳金細線頂部導覽列 -->
   <header class="bg-[#1B2A4A] text-white px-4 py-3.5 shadow-[0_6px_20px_-6px_rgba(27,42,74,0.35)] border-b border-[#C8A96E]/40 sticky top-0 z-50 flex items-center gap-3 no-print">
     <img src="logo2.jpg" alt="Logo" class="h-9 w-9 object-contain bg-white rounded-full p-0.5 cursor-pointer ring-2 ring-[#C8A96E]/60 shadow-sm" onclick="handleSecretDoor()">
     <div>
@@ -37,7 +36,6 @@
     <p id="statusMsg" class="text-[#1B2A4A] text-sm font-bold tracking-[0.2em]">系統連線中...</p>
   </div>
 
-  <!-- 管理員驗證彈窗 -->
   <div id="adminModal" class="fixed inset-0 bg-[#0F172A]/70 z-50 hidden flex flex-col items-center justify-center px-4 backdrop-blur-sm">
     <div class="bg-[#FAF8F5] p-6 rounded-[24px] shadow-2xl w-full max-w-sm border border-[#E6DDD0]">
       <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-1">ADMIN ACCESS</p>
@@ -51,7 +49,6 @@
     </div>
   </div>
 
-  <!-- 會員詳細履歷彈窗 -->
   <div id="adminProfileModal" class="fixed inset-0 bg-[#0F172A]/75 z-50 hidden flex flex-col items-center justify-center p-4 backdrop-blur-sm">
     <div class="bg-[#FAF8F5] rounded-[24px] shadow-2xl w-full max-w-md p-6 border border-[#E6DDD0]">
       <div class="flex justify-between items-start mb-4 pb-3 border-b border-[#E6DDD0]">
@@ -65,7 +62,6 @@
     </div>
   </div>
 
-  <!-- 活動數據統計彈窗 -->
   <div id="adminEventResultModal" class="fixed inset-0 bg-[#0F172A]/75 z-50 hidden flex flex-col items-center justify-center p-4 backdrop-blur-sm">
     <div class="bg-[#FAF8F5] rounded-[24px] shadow-2xl w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden border border-[#E6DDD0]">
       <div class="p-6 flex-1 overflow-y-auto">
@@ -78,7 +74,6 @@
     </div>
   </div>
 
-  <!-- 餐會座位圖預覽彈窗 -->
   <div id="seatingChartModal" class="fixed inset-0 bg-[#0F172A]/85 z-[70] hidden flex flex-col items-center justify-center p-4 backdrop-blur-sm">
     <div class="bg-[#FAF8F5] rounded-[24px] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border border-[#E6DDD0]">
       <div class="p-4 border-b border-[#E6DDD0] flex justify-between items-center bg-white shrink-0">
@@ -96,7 +91,6 @@
     </div>
   </div>
 
-  <!-- 活動詳情與問卷彈窗 -->
   <div id="eventModal" class="fixed inset-0 bg-[#F5F2EC] z-50 hidden flex flex-col overflow-hidden">
     <div class="bg-white/95 backdrop-blur-md shadow-sm border-b border-[#E6DDD0] px-4 py-3 flex justify-between items-center shrink-0">
        <button onclick="closeEventModal()" class="text-[#1B2A4A] font-bold px-2 py-1 flex items-center gap-1 text-sm hover:text-[#A8894D] transition">
@@ -143,12 +137,9 @@
     </div>
   </div>
 
-  <!-- 主內容區 -->
   <div class="max-w-md mx-auto p-4 no-print">
 
-    <!-- 🌟 視圖 1：會員首頁（VIP 黑金卡 × 暖燕麥表單） -->
     <div id="view-profile" class="view-section hidden space-y-5">
-      <!-- VIP 校友資訊卡 -->
       <div class="relative rounded-[26px] bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#141F36] p-6 text-white shadow-[0_16px_38px_-14px_rgba(27,42,74,0.45)] border border-[#C8A96E]/40 overflow-hidden">
         <div class="absolute -right-10 -top-10 w-36 h-36 rounded-full bg-[#C8A96E]/10 pointer-events-none"></div>
         <div class="flex justify-between items-start mb-5">
@@ -167,7 +158,6 @@
         </div>
       </div>
       
-      <!-- 基本資料編輯卡 -->
       <div class="bg-[#FAF8F5] p-6 rounded-[26px] shadow-[0_10px_30px_-14px_rgba(27,42,74,0.12)] border border-[#E6DDD0]">
         <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">BASIC PROFILE</p>
         <h3 class="text-lg font-black text-[#1B2A4A] mb-5">更新基本資料</h3>
@@ -183,7 +173,6 @@
         </form>
       </div>
 
-      <!-- 進階資料折疊卡 -->
       <div class="border border-[#E6DDD0] rounded-[24px] overflow-hidden shadow-sm bg-[#FAF8F5]">
         <button type="button" onclick="toggleAdvanced()" class="w-full bg-white font-bold px-6 py-4 flex justify-between items-center hover:bg-[#FAF8F5] transition">
           <span class="text-[#1B2A4A] text-sm font-black tracking-wide">展開進階資料（聯絡與職涯）</span>
@@ -203,7 +192,6 @@
       <button id="adminEntryBtn" onclick="promptAdminModal()" class="hidden w-full bg-[#1B2A4A] text-[#DFC38C] border border-[#C8A96E]/50 font-black py-4 rounded-2xl shadow-md hover:bg-[#253860] transition active:scale-[0.98] text-sm tracking-[0.16em]">進入系統管理後台</button>
     </div>
 
-    <!-- 🌟 視圖 2：系統管理後台（現代行政儀表板風格） -->
     <div id="view-admin" class="view-section hidden space-y-5">
       <div class="bg-[#FAF8F5] p-6 rounded-[26px] border border-[#E6DDD0] shadow-sm">
         <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">MEMBER DIRECTORY</p>
@@ -295,7 +283,6 @@
       </div>
     </div>
 
-    <!-- 🌟 視圖 3：活動總覽（精品雜誌風） -->
     <div id="view-events" class="view-section hidden">
       <div class="flex justify-between items-end mb-5 px-1">
         <div>
@@ -310,7 +297,6 @@
       <div id="eventsListContainer" class="space-y-5 pb-4"></div>
     </div>
 
-    <!-- 🌟 視圖 4：高質感貴賓報到與席次導覽（依活動自動展開席次檢索） -->
     <div id="view-checkin" class="view-section hidden">
       <div class="bg-[#FAF8F5] rounded-[28px] border border-[#E6DDD0] shadow-[0_14px_40px_-14px_rgba(27,42,74,0.14)] overflow-hidden">
         <div class="px-6 pt-6 pb-5 border-b border-[#ECE4D8] flex items-start justify-between gap-3 bg-gradient-to-b from-[#FFFFFF] to-[#FAF8F5]">
@@ -335,7 +321,6 @@
 
           <div id="checkinMySeatBox" class="hidden"></div>
 
-          <!-- 🌟 僅於聚餐／有桌次活動時自動展開，一般活動自動隱藏 -->
           <div id="checkinSeatingSearchWrapper" class="hidden space-y-5">
             <div class="flex items-center gap-3">
               <div class="h-px flex-1 bg-[#E7DFD2]"></div>
@@ -356,7 +341,6 @@
     </div>
   </div>
 
-  <!-- 桌次安排全螢幕介面 -->
   <div id="view-seating" class="view-section hidden fixed inset-0 h-[100dvh] w-full bg-[#F5F2EC] z-[60] flex flex-col overflow-hidden">
     <div class="bg-[#1B2A4A] text-white border-b border-[#C8A96E]/40 shadow-sm p-3 flex items-center justify-between gap-2 shrink-0 no-print">
       <button onclick="closeSeatingManager()" class="text-[#F2DCAB] font-bold px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 whitespace-nowrap shrink-0 text-sm">返回</button>
@@ -376,7 +360,6 @@
 
   <datalist id="memberDatalist"></datalist>
 
-  <!-- 🌟 霧面暖白底部導覽列 -->
   <nav class="fixed bottom-0 w-full bg-white/95 backdrop-blur-md border-t border-[#E6DDD0] flex justify-around items-center h-[72px] z-50 pb-safe no-print shadow-[0_-6px_20px_-6px_rgba(27,42,74,0.08)]">
     <button onclick="switchTab('profile')" class="flex flex-col items-center justify-center w-1/3 text-[#1B2A4A] transition active:scale-90" id="tab-profile">
       <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
@@ -392,12 +375,18 @@
     </button>
   </nav>
 
-  <!-- 🌟 強制推進版號至 v=33.0 -->
-  <script src="config.js?v=33.0"></script>
-  <script src="auth_guard.js?v=33.0"></script>
-  <script src="member.js?v=33.0"></script>
-  <script src="admin.js?v=33.0"></script>
-  <script src="event.js?v=33.0"></script>
-  <script src="main.js?v=33.0"></script>
+  <!-- 🌟 全自動快取更新載入器：以後更新任何 JS 檔皆自動抓最新版，無須再手動修改版號 -->
+  <script>
+    (function() {
+      var bust = Date.now();
+      var scripts = ['config.js', 'auth_guard.js', 'member.js', 'admin.js', 'event.js', 'main.js'];
+      scripts.forEach(function(src) {
+        var el = document.createElement('script');
+        el.src = src + '?v=' + bust;
+        el.async = false;
+        document.body.appendChild(el);
+      });
+    })();
+  </script>
 </body>
 </html>
