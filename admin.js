@@ -1,4 +1,4 @@
-// 檔案：admin.js (v27.0 新增衝突資料表檢視與合併管理介面)
+// 檔案：admin.js (v29.0 自動定位 Excel 表頭列、合併郵遞區號與地址、新增專屬職稱選項)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -33,7 +33,7 @@ async function executeSearch(action, params) {
       if(result.results.length === 0) { resDiv.innerHTML = '<p class="text-sm text-red-500 text-center">找不到會員</p>'; return; }
       resDiv.innerHTML = '';
       result.results.forEach(m => {
-        const roleOptions = ['一般會員(校友)', '理事長', '副理事長', '常務監事', '常務理事', '監事', '理事', '顧問', '幹部', '幹部(管理員)'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${r}</option>`).join('');
+        const roleOptions = ['一般會員(校友)', '理事長', '副理事長', '名譽理事長', '友會理事長', '常務監事', '常務理事', '監事', '理事', '顧問', '校長', '會長', '幹部', '幹部(管理員)'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${r}</option>`).join('');
         const grantBtnHtml = `<button onclick="grantAdminAction('${m.lineUserId}', '${escapeHtml(m.name)}')" class="mt-2 w-full bg-purple-100 text-purple-800 border border-purple-300 font-bold py-2 rounded text-sm">👑 授予系統管理員權限</button>`;
         resDiv.innerHTML += `
           <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
@@ -90,18 +90,15 @@ async function grantAdminAction(targetLineId, name) {
   } catch(err) { alert("❌ 發生錯誤"); }
 }
 
-// 🌟 理監事／顧問 Excel 批次匯入引擎
+// 🌟 理監事／顧問 Excel 批次匯入引擎（支援自動跳過第 1 列大標題、合併郵遞區號+地址）
 let pendingBoardMembers = [];
 
-function detectColumnValue(rowObj, candidateKeys) {
-  const keys = Object.keys(rowObj);
+function detectColumnIndex(headerRow, candidateKeys) {
   for (let cKey of candidateKeys) {
-    const found = keys.find(k => k.trim().includes(cKey));
-    if (found && rowObj[found] !== undefined && rowObj[found] !== null && String(rowObj[found]).trim() !== '') {
-      return String(rowObj[found]).trim();
-    }
+    const idx = headerRow.findIndex(h => String(h || '').trim().includes(cKey));
+    if (idx !== -1) return idx;
   }
-  return '';
+  return -1;
 }
 
 function handleBoardExcelFile(event) {
@@ -118,37 +115,77 @@ function handleBoardExcelFile(event) {
       const data = new Uint8Array(e.target.result);
       const workbook = XLSX.read(data, { type: 'array' });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+      const matrix = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+      // 自動往下掃描前 15 列，找出真正包含「姓名」的表頭列
+      let headerRowIdx = -1;
+      for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+        const row = matrix[i];
+        if (Array.isArray(row) && row.some(cell => String(cell || '').trim().includes('姓名'))) {
+          headerRowIdx = i;
+          break;
+        }
+      }
+
+      if (headerRowIdx === -1) {
+        alert("⚠️ 檔案前 15 列中找不到包含「姓名」的標題列，請確認檔案格式。");
+        return;
+      }
+
+      const headers = matrix[headerRowIdx].map(h => String(h || '').trim());
+      const idxName = detectColumnIndex(headers, ['真實姓名', '姓名', '名字']);
+      const idxCohort = detectColumnIndex(headers, ['畢業屆數', '屆數', '屆別', '屆次']);
+      const idxRole = detectColumnIndex(headers, ['會員身分', '身份別', '身分', '身份', '職稱', '職務']);
+      const idxPhone = detectColumnIndex(headers, ['聯絡電話', '手機', '電話']);
+      const idxGender = detectColumnIndex(headers, ['性別']);
+      const idxStudentId = detectColumnIndex(headers, ['在學學號', '學號']);
+      const idxZip = detectColumnIndex(headers, ['郵遞區號', '郵遞', '區號']);
+      const idxAddr = detectColumnIndex(headers, ['聯絡地址', '地址', '住址']);
 
       pendingBoardMembers = [];
-      rawRows.forEach(row => {
-        const name = detectColumnValue(row, ['真實姓名', '姓名', '名字']);
-        const cohort = detectColumnValue(row, ['畢業屆數', '屆數', '屆別', '屆次']);
-        const role = detectColumnValue(row, ['會員身分', '身份別', '身分', '身份', '職稱', '職務']);
-        const phone = detectColumnValue(row, ['聯絡電話', '手機', '電話']);
-        const gender = detectColumnValue(row, ['性別']);
-        const studentId = detectColumnValue(row, ['在學學號', '學號']);
+      for (let r = headerRowIdx + 1; r < matrix.length; r++) {
+        const row = matrix[r];
+        if (!Array.isArray(row)) continue;
 
-        if (name && cohort) {
-          pendingBoardMembers.push({ name, cohort, role, phone, gender, studentId });
-        }
-      });
+        const name = idxName !== -1 ? String(row[idxName] || '').trim() : '';
+        if (!name) continue;
+
+        const rawCohort = idxCohort !== -1 ? String(row[idxCohort] || '').trim() : '';
+        const cohort = (!rawCohort || rawCohort.toUpperCase() === 'X' || rawCohort === '無') ? '**' : rawCohort;
+        const role = idxRole !== -1 ? String(row[idxRole] || '').trim() : '';
+        const rawPhone = idxPhone !== -1 ? String(row[idxPhone] || '').trim() : '';
+        const phone = (rawPhone.toUpperCase() === 'X' || rawPhone === '無') ? '' : rawPhone;
+        const gender = idxGender !== -1 ? String(row[idxGender] || '').trim() : '';
+        const studentId = idxStudentId !== -1 ? String(row[idxStudentId] || '').trim() : '';
+
+        // 合併「郵遞區號 + 地址」成單一欄位
+        const rawZip = idxZip !== -1 ? String(row[idxZip] || '').trim() : '';
+        const rawAddr = idxAddr !== -1 ? String(row[idxAddr] || '').trim() : '';
+        const cleanZip = (rawZip.toUpperCase() === 'X' || rawZip === '無') ? '' : rawZip;
+        const cleanAddr = (rawAddr.toUpperCase() === 'X' || rawAddr === '無') ? '' : rawAddr;
+        const mergedAddress = cleanZip && cleanAddr ? `${cleanZip} ${cleanAddr}` : (cleanAddr || cleanZip);
+
+        pendingBoardMembers.push({ name, cohort, role, phone, gender, studentId, address: mergedAddress });
+      }
 
       const previewBox = document.getElementById('boardImportPreviewBox');
       const summaryEl = document.getElementById('boardImportSummary');
       const listEl = document.getElementById('boardImportList');
 
       if (pendingBoardMembers.length === 0) {
-        alert("⚠️ 檔案中找不到同時包含「姓名」與「屆數」的有效資料列，請確認表頭名稱。");
+        alert("⚠️ 找不到有效的名單資料列。");
         previewBox.classList.add('hidden');
         return;
       }
 
-      summaryEl.innerText = `已解析「${file.name}」，共找到 ${pendingBoardMembers.length} 筆有效名單（確認後將由後端自動比對防重複並辨識身分）：`;
+      summaryEl.innerText = `已解析「${file.name}」（自動定位第 ${headerRowIdx + 1} 列為表頭），共找到 ${pendingBoardMembers.length} 筆有效名單：`;
       listEl.innerHTML = pendingBoardMembers.slice(0, 30).map((m, i) => `
-        <div class="flex justify-between items-center bg-gray-50 px-3 py-1.5 rounded border border-gray-200">
-          <span class="font-bold text-gray-800">${i + 1}. ${escapeHtml(m.name)} <span class="text-gray-400 font-normal">(${escapeHtml(m.cohort)}屆)</span></span>
-          <span class="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">${escapeHtml(m.role || '一般會員(校友)')}</span>
+        <div class="bg-gray-50 px-3 py-2 rounded border border-gray-200 space-y-0.5">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-gray-800">${i + 1}. ${escapeHtml(m.name)} <span class="text-gray-400 font-normal">(${escapeHtml(m.cohort === '**' ? '非校友/未填' : m.cohort + '屆')})</span></span>
+            <span class="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">${escapeHtml(m.role || '一般會員(校友)')}</span>
+          </div>
+          ${m.address ? `<div class="text-[11px] text-gray-500 truncate">🏠 ${escapeHtml(m.address)}</div>` : ''}
         </div>
       `).join('') + (pendingBoardMembers.length > 30 ? `<p class="text-center text-gray-400 py-1">...其餘 ${pendingBoardMembers.length - 30} 筆將於送出時一併處理</p>` : '');
 
@@ -164,7 +201,7 @@ function handleBoardExcelFile(event) {
 
 async function executeBoardImport() {
   if (pendingBoardMembers.length === 0) return;
-  if (!confirm(`確定要將這 ${pendingBoardMembers.length} 筆名單併入會員資料庫嗎？\n（系統會自動略過已存在的同姓名+同屆數資料）`)) return;
+  if (!confirm(`確定要將這 ${pendingBoardMembers.length} 筆名單併入會員資料庫嗎？\n（系統會自動略過已存在的同姓名+同屆數資料，並將郵遞區號與地址合併寫入）`)) return;
 
   const btn = document.getElementById('confirmBoardImportBtn');
   btn.disabled = true;
