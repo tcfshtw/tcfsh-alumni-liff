@@ -1,4 +1,4 @@
-// 檔案：admin.js (v30.0 桌次不擋注音選字自訂選單 + 職位屆數自動排序)
+// 檔案：admin.js (v31.0 座位圖加寬完整呈現職務與屆數)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -220,7 +220,7 @@ async function executeBoardImport() {
     if (result.status === 'success') {
       alert(result.message);
       pendingBoardMembers = [];
-      sortedSeatingMembers = []; // 清空桌次快取以便下次載入最新名單
+      sortedSeatingMembers = [];
       document.getElementById('boardImportPreviewBox').classList.add('hidden');
     } else {
       alert("❌ 匯入失敗：" + result.message);
@@ -484,10 +484,9 @@ async function viewEventResults(eventId, year, title, type) {
 let currentSeatingEventId = "";
 let currentSeatingEventTitle = "";
 let seatingData = [];
-let sortedSeatingMembers = []; // 🌟 依職位與屆數排序後的名單
-let isSeatImeComposing = false; // 🌟 追蹤注音輸入法是否正在組字
+let sortedSeatingMembers = [];
+let isSeatImeComposing = false;
 
-// 🌟 建立共用的浮動人名選單（不會在打注音時彈出干擾）
 function getOrCreateSeatDropdown() {
   let dd = document.getElementById('customSeatDropdown');
   if (!dd) {
@@ -514,7 +513,6 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
   const dd = getOrCreateSeatDropdown();
   const keyword = forceAll ? '' : (inputEl.value || '').trim().toLowerCase();
 
-  // 非點擊下拉鈕時，至少要有 1 個字才顯示，避免空框干擾
   if (!forceAll && keyword.length === 0) {
     dd.classList.add('hidden');
     return;
@@ -535,7 +533,7 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
 
   const rect = inputEl.getBoundingClientRect();
   const spaceBelow = window.innerHeight - rect.bottom;
-  const maxW = Math.max(rect.width + 44, 240);
+  const maxW = Math.max(rect.width + 44, 260);
   const leftPos = Math.min(rect.left, window.innerWidth - maxW - 12);
 
   dd.style.width = `${maxW}px`;
@@ -549,7 +547,9 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
   }
 
   const getRoleBadge = (role) => {
-    if (!role || role === '一般會員(校友)') return '';
+    if (!role || role === '一般會員(校友)') {
+      return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">貴賓</span>`;
+    }
     if (role.includes('理事長') || role === '校長' || role === '會長') {
       return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">${escapeHtml(role)}</span>`;
     }
@@ -578,7 +578,6 @@ function selectSeatMember(tableId, seatIndex, displayVal) {
 
 function handleSeatInput(inputEl, tableId, seatIndex) {
   updateGuestName(tableId, seatIndex, inputEl.value);
-  // 若正在打注音（IME 組字中），絕對不跳出選單干擾選字
   if (isSeatImeComposing) return;
   showSeatDropdownForInput(inputEl, tableId, seatIndex, false);
 }
@@ -737,7 +736,7 @@ function exportSeatingChartImage() {
   const padding = 48;
   const colGap = 28;
   const rowGap = 28;
-  const cardWidth = 360;
+  const cardWidth = 440; // 🌟 加寬卡片以完整顯示「姓名 (職務・屆數)」
   const cols = normalTables.length >= 3 ? 3 : Math.max(normalTables.length, mainTables.length, 2);
   const canvasWidth = padding * 2 + cols * cardWidth + (cols - 1) * colGap;
 
@@ -829,9 +828,9 @@ function exportSeatingChartImage() {
 
       const gName = (table.guests && table.guests[i]) ? String(table.guests[i]).trim() : '';
       ctx.fillStyle = gName ? '#0F172A' : '#CBD5E1';
-      ctx.font = gName ? 'bold 14px "Microsoft JhengHei", "PingFang TC", sans-serif' : '13px sans-serif';
+      ctx.font = gName ? 'bold 13px "Microsoft JhengHei", "PingFang TC", sans-serif' : '12px sans-serif';
       ctx.textAlign = 'left';
-      const displayText = gName ? (gName.length > 9 ? gName.slice(0, 9) + '…' : gName) : '（空位）';
+      const displayText = gName ? (gName.length > 14 ? gName.slice(0, 14) + '…' : gName) : '（空位）';
       ctx.fillText(displayText, sx + 26, sy);
     }
   }
