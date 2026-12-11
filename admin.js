@@ -1,4 +1,19 @@
-// 檔案：admin.js (v35.0 滿座解鎖+2加位防呆 + 素食/兒童標記 + 即時人數統計)
+// 檔案：admin.js (全自動版號 + 編輯活動日期精準解析 + 桌次加位與素食兒童標記)
+
+// 🌟 精準解析日期字串為 <input type="datetime-local"> 所需的本地時間格式 (YYYY-MM-DDTHH:mm)
+function formatDateForInput(rawVal) {
+  if (!rawVal) return '';
+  const str = String(rawVal).trim();
+  // 若帶有 UTC (Z) 或時區偏移，轉為本地時間（台灣 GMT+8）再格式化，避免差 8 小時
+  if (str.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(str)) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      const pad = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+  }
+  return str.replace(/\//g, '-').replace(' ', 'T').slice(0, 16);
+}
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -90,7 +105,6 @@ async function grantAdminAction(targetLineId, name) {
   } catch(err) { alert("❌ 發生錯誤"); }
 }
 
-// 🌟 理監事／顧問 Excel 批次匯入引擎
 let pendingBoardMembers = [];
 
 function detectColumnIndex(headerRow, candidateKeys) {
@@ -233,7 +247,6 @@ async function executeBoardImport() {
   }
 }
 
-// 🌟 衝突資料表檢視與合併管理引擎
 async function loadConflictMembers() {
   const container = document.getElementById('conflictMembersContainer');
   if (!container) return;
@@ -357,8 +370,8 @@ function editEventAction(eventId) {
 
     document.getElementById('evTitle').value = evt.title || '';
     document.getElementById('evType').value = evt.type || '';
-    document.getElementById('evDate').value = evt.date ? String(evt.date).slice(0, 16) : '';
-    document.getElementById('evDeadline').value = evt.deadline ? String(evt.deadline).slice(0, 16) : '';
+    document.getElementById('evDate').value = formatDateForInput(evt.date);
+    document.getElementById('evDeadline').value = formatDateForInput(evt.deadline);
     document.getElementById('evLoc').value = evt.location || '';
     document.getElementById('evRole').value = evt.targetRoles || '全體';
     toggleRoleInput();
@@ -487,7 +500,6 @@ let seatingData = [];
 let sortedSeatingMembers = [];
 let isSeatImeComposing = false;
 
-// 🌟 確保每桌資料具備 baseSeats 與 notes 陣列（向下相容舊資料）
 function normalizeTableStructure(table) {
   if (!table.baseSeats) {
     table.baseSeats = table.type === 'normal' ? 10 : table.seats;
@@ -499,7 +511,6 @@ function normalizeTableStructure(table) {
   return table;
 }
 
-// 🌟 防呆機制：解析姓名與括號內的屆數／單位資訊
 function parseGuestIdentity(rawStr) {
   const s = (rawStr || '').trim();
   if (!s) return { baseName: '', meta: '', isCompanion: false };
@@ -532,7 +543,6 @@ function checkDuplicateSeatGuest(tableId, seatIndex, candidateVal) {
   return true;
 }
 
-// 🌟 切換素食／兒童備註標籤
 function toggleSeatNote(tableId, seatIndex, tag) {
   const table = seatingData.find(t => t.id === tableId);
   if (!table) return;
@@ -548,7 +558,6 @@ function toggleSeatNote(tableId, seatIndex, tag) {
   renderSeatingGrid();
 }
 
-// 🌟 滿座解鎖加開座位（標準 10 人桌最多加 2 席，開啟時跳出提示）
 function addExtraSeat(tableId) {
   const table = seatingData.find(t => t.id === tableId);
   if (!table) return;
@@ -831,7 +840,6 @@ function renderSeatingGrid() {
         }
       }
 
-      // 🌟 素食與兒童必備切換按鈕
       const noteControlsHtml = `
         <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '素食')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isVeg ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-emerald-400 hover:text-emerald-600'}" title="標記素食套餐">素</button>
         <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '兒童')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isKid ? 'bg-sky-600 text-white border-sky-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-sky-400 hover:text-sky-600'}" title="標記兒童座位">童</button>
@@ -867,7 +875,6 @@ function renderSeatingGrid() {
       kidCount > 0 ? `童${kidCount}` : ''
     ].filter(Boolean).join('・');
 
-    // 🌟 右側「+」加位按鈕（匯出／列印時隱藏，滿座才亮起可點擊）
     const addSeatBtnHtml = canAddMore
       ? `<button type="button" onclick="addExtraSeat('${table.id}')" class="no-print shrink-0 w-7 h-7 rounded-full flex items-center justify-center font-black text-base transition ${isFull ? 'bg-emerald-600 text-white shadow hover:bg-emerald-700 active:scale-90' : 'bg-black/10 text-gray-400 cursor-not-allowed'}" title="${isFull ? '點此加開 1 個額外座位（最多加2席）' : '填滿目前座位後可點擊加位'}">+</button>`
       : '';
@@ -952,7 +959,6 @@ function exportSeatingCSV() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// 🌟 高質感時尚座位圖（隱藏加號、顯示每桌目前人數與全場素食/兒童統計）
 function exportSeatingChartImage() {
   if (!seatingData || seatingData.length === 0) {
     alert("目前尚無任何桌次資料可以繪製座位圖！");
