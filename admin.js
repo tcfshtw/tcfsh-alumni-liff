@@ -1,4 +1,4 @@
-// 檔案：admin.js (v31.0 座位圖加寬完整呈現職務與屆數)
+// 檔案：admin.js (v32.0 桌次新增 +伉儷/+家眷 快捷鍵(限1位) + 外部來賓自動建檔)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -571,9 +571,8 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
 
 function selectSeatMember(tableId, seatIndex, displayVal) {
   updateGuestName(tableId, seatIndex, displayVal);
-  const inputEl = document.getElementById(`seatInput_${tableId}_${seatIndex}`);
-  if (inputEl) inputEl.value = displayVal;
   hideSeatDropdown();
+  renderSeatingGrid();
 }
 
 function handleSeatInput(inputEl, tableId, seatIndex) {
@@ -586,6 +585,48 @@ function toggleSeatDropdownBtn(tableId, seatIndex) {
   const inputEl = document.getElementById(`seatInput_${tableId}_${seatIndex}`);
   if (!inputEl) return;
   showSeatDropdownForInput(inputEl, tableId, seatIndex, true);
+}
+
+// 🌟 新增：一鍵加入「伉儷」或「家眷」至同桌空位（每位貴賓嚴格限加 1 位）
+function addCompanionSeat(tableId, seatIndex, companionType) {
+  const table = seatingData.find(t => t.id === tableId);
+  if (!table || !table.guests) return;
+
+  const rawGuest = (table.guests[seatIndex] || '').trim();
+  if (!rawGuest) return;
+
+  if (rawGuest.includes('(伉儷)') || rawGuest.includes('(家眷)')) {
+    alert("⚠️ 眷屬席位無法再附帶其他人員。");
+    return;
+  }
+
+  const baseName = rawGuest.split(' (')[0].split('(')[0].split('（')[0].trim();
+  if (!baseName) return;
+
+  const hasCompanion = table.guests.some(g => {
+    const s = (g || '').trim();
+    return s === `${baseName} (伉儷)` || s === `${baseName} (家眷)`;
+  });
+  if (hasCompanion) {
+    alert(`⚠️ 「${baseName}」已新增過一位附帶人員（伉儷／家眷），每位貴賓僅限新增一位！`);
+    return;
+  }
+
+  // 優先填入緊鄰下一格，若非空則尋找同桌第一個空位
+  let targetIdx = -1;
+  if (seatIndex + 1 < table.seats && !(table.guests[seatIndex + 1] || '').trim()) {
+    targetIdx = seatIndex + 1;
+  } else {
+    targetIdx = table.guests.findIndex(g => !(g || '').trim());
+  }
+
+  if (targetIdx === -1) {
+    alert(`⚠️ 「${table.name}」目前已無空位，請先調整座位或新增桌次！`);
+    return;
+  }
+
+  table.guests[targetIdx] = `${baseName} (${companionType})`;
+  renderSeatingGrid();
 }
 
 async function openSeatingManager(eventId, title) {
@@ -643,9 +684,30 @@ function renderSeatingGrid() {
   seatingData.forEach(table => {
     let seatHtml = '';
     for (let i = 0; i < table.seats; i++) {
+      const val = (table.guests[i] || '').trim();
+      const isCompanionSeat = val.includes('(伉儷)') || val.includes('(家眷)');
+      let companionControlsHtml = '';
+
+      if (val && !isCompanionSeat) {
+        const baseName = val.split(' (')[0].split('(')[0].split('（')[0].trim();
+        const alreadyHasCompanion = table.guests.some(g => {
+          const s = (g || '').trim();
+          return s === `${baseName} (伉儷)` || s === `${baseName} (家眷)`;
+        });
+
+        if (alreadyHasCompanion) {
+          companionControlsHtml = `<span class="no-print shrink-0 text-[10px] font-bold px-1.5 py-0.5 rounded bg-gray-100 text-gray-400 whitespace-nowrap">已加眷屬</span>`;
+        } else {
+          companionControlsHtml = `
+            <button type="button" onclick="addCompanionSeat('${table.id}', ${i}, '伉儷')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100 active:scale-95 transition whitespace-nowrap">+伉儷</button>
+            <button type="button" onclick="addCompanionSeat('${table.id}', ${i}, '家眷')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 active:scale-95 transition whitespace-nowrap">+家眷</button>
+          `;
+        }
+      }
+
       seatHtml += `
         <div class="seat-input-wrap flex items-center border-b border-gray-200 py-1.5 gap-1">
-          <span class="w-7 text-center text-xs text-gray-500 font-bold shrink-0">${i+1}</span>
+          <span class="w-6 text-center text-xs text-gray-500 font-bold shrink-0">${i+1}</span>
           <input
             type="text"
             id="seatInput_${table.id}_${i}"
@@ -654,15 +716,17 @@ function renderSeatingGrid() {
             oncompositionstart="isSeatImeComposing=true; hideSeatDropdown();"
             oncompositionend="isSeatImeComposing=false; handleSeatInput(this, '${table.id}', ${i});"
             oninput="handleSeatInput(this, '${table.id}', ${i})"
+            onchange="updateGuestName('${table.id}', ${i}, this.value); renderSeatingGrid();"
             placeholder="輸入或點右側選單"
-            class="flex-1 min-w-0 bg-transparent outline-none p-1 text-sm font-bold text-blue-900 placeholder-gray-300"
+            class="flex-1 min-w-0 bg-transparent outline-none p-1 text-sm font-bold ${isCompanionSeat ? 'text-rose-700' : 'text-blue-900'} placeholder-gray-300"
           >
+          ${companionControlsHtml}
           <button type="button" onclick="toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-blue-700 active:scale-90 transition" title="展開排序名單">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
           </button>
         </div>`;
     }
-    container.innerHTML += `<div class="table-card bg-white border border-gray-300 rounded-xl shadow-sm overflow-hidden mb-6 page-break-avoid"><div class="bg-gray-100 border-b border-gray-300 px-3 py-2.5 flex justify-between items-center gap-2"><input type="text" value="${escapeHtml(table.name)}" onchange="updateTableName('${table.id}', this.value)" class="font-bold text-gray-800 bg-transparent outline-none flex-1 min-w-0 focus:border-b border-gray-400"><span class="text-xs text-gray-500 font-bold whitespace-nowrap">${table.seats} 人桌</span><button onclick="removeTable('${table.id}')" class="text-red-500 hover:text-red-700 no-print font-bold text-2xl leading-none px-1">&times;</button></div><div class="p-3 grid grid-cols-2 gap-x-4 gap-y-1">${seatHtml}</div></div>`;
+    container.innerHTML += `<div class="table-card bg-white border border-gray-300 rounded-xl shadow-sm overflow-hidden mb-6 page-break-avoid"><div class="bg-gray-100 border-b border-gray-300 px-3 py-2.5 flex justify-between items-center gap-2"><input type="text" value="${escapeHtml(table.name)}" onchange="updateTableName('${table.id}', this.value)" class="font-bold text-gray-800 bg-transparent outline-none flex-1 min-w-0 focus:border-b border-gray-400"><span class="text-xs text-gray-500 font-bold whitespace-nowrap">${table.seats} 人桌</span><button onclick="removeTable('${table.id}')" class="text-red-500 hover:text-red-700 no-print font-bold text-2xl leading-none px-1">&times;</button></div><div class="p-3 grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1">${seatHtml}</div></div>`;
   });
 }
 
@@ -673,11 +737,17 @@ async function saveSeatingToServer() {
       method: 'POST', 
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       redirect: 'follow',
-      body: JSON.stringify({ action: 'saveSeatingData', eventId: currentSeatingEventId, seatingData: JSON.stringify(seatingData) }) 
+      body: JSON.stringify({
+        action: 'saveSeatingData',
+        callerId: currentUserLineId,
+        eventId: currentSeatingEventId,
+        seatingData: JSON.stringify(seatingData)
+      }) 
     });
     const result = await response.json();
     if (result.status === 'success') {
-      alert("✅ 桌次儲存成功！");
+      alert("✅ " + (result.message || "桌次儲存成功！"));
+      if (result.externalAdded > 0) sortedSeatingMembers = []; // 若有自動建檔新來賓，清空快取以便下次同步
       if (typeof loadEvents === 'function') loadEvents();
     } else alert("❌ 儲存失敗");
   } catch(e) { alert("❌ 連線錯誤"); } finally { btn.innerText = "💾 儲存"; btn.disabled = false; }
@@ -736,7 +806,7 @@ function exportSeatingChartImage() {
   const padding = 48;
   const colGap = 28;
   const rowGap = 28;
-  const cardWidth = 440; // 🌟 加寬卡片以完整顯示「姓名 (職務・屆數)」
+  const cardWidth = 440;
   const cols = normalTables.length >= 3 ? 3 : Math.max(normalTables.length, mainTables.length, 2);
   const canvasWidth = padding * 2 + cols * cardWidth + (cols - 1) * colGap;
 
