@@ -183,11 +183,12 @@
 
       <div class="bg-white p-6 rounded-2xl border border-emerald-100 shadow-sm mb-4">
         <h2 class="text-xl font-black text-emerald-900 mb-2 flex items-center gap-2"><span class="bg-emerald-100 p-1.5 rounded-lg text-emerald-700">📥</span> 理監事／顧問 Excel 匯入</h2>
-        <p class="text-xs text-gray-500 mb-4 leading-relaxed">支援 `.xlsx` / `.xls` / `.csv`（需含「姓名」與「屆數」欄位，自動辨識身分並對標防重複）。</p>
+        <p class="text-xs text-gray-500 mb-4 leading-relaxed">支援 `.xlsx` / `.xls` / `.csv`（請選擇綠色 X 圖示的 Excel 檔，自動辨識身分並對標防重複）。</p>
         <div class="flex gap-2 mb-3">
           <label class="flex-1 bg-emerald-50 border-2 border-dashed border-emerald-300 text-emerald-800 font-bold py-3 px-4 rounded-xl text-center cursor-pointer hover:bg-emerald-100 transition text-sm">
             📂 選擇 Excel / CSV 檔案
-            <input type="file" id="boardExcelInput" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleBoardExcelFile(event)">
+            <!-- 🌟 移除 accept 副檔名限制，解決 Android / LINE LIFF 無法點選 .xlsx 的問題 -->
+            <input type="file" id="boardExcelInput" class="hidden" onchange="handleBoardExcelFile(event)">
           </label>
         </div>
         <div id="boardImportPreviewBox" class="hidden space-y-3 mt-3">
@@ -197,7 +198,6 @@
         </div>
       </div>
 
-      <!-- 🌟 新增：衝突資料表管理卡片 -->
       <div class="bg-white p-6 rounded-2xl border border-amber-200 shadow-sm mb-4">
         <h2 class="text-xl font-black text-amber-900 mb-2 flex items-center gap-2"><span class="bg-amber-100 p-1.5 rounded-lg text-amber-700">⚠️</span> 資料衝突管理（自動隔離）</h2>
         <p class="text-xs text-gray-500 mb-4 leading-relaxed">當校友自行登入填寫資料與原匯入資料衝突時，系統會以校友為優先，並將舊資料自動移至此處供您檢視或合併身分。</p>
@@ -263,22 +263,44 @@
       <div id="eventsListContainer" class="space-y-5 pb-4"></div>
     </div>
 
-    <!-- 視圖 4：報到與現場桌次速查 -->
-    <div id="view-checkin" class="view-section hidden space-y-4">
-      <div class="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-        <div class="flex justify-between items-center mb-4">
-          <h2 class="text-xl font-black text-blue-900 flex items-center gap-2">🍽️ 現場桌次速查</h2>
-          <button onclick="initCheckinTab(true)" class="text-xs bg-gray-100 text-gray-600 px-3 py-1.5 rounded-full font-bold hover:bg-gray-200 transition">🔄 重整</button>
+    <!-- 視圖 4：高質感貴賓報到與席次導覽 -->
+    <div id="view-checkin" class="view-section hidden">
+      <div class="bg-[#FAF8F5] rounded-[28px] border border-[#E6DDD0] shadow-[0_14px_40px_-14px_rgba(27,42,74,0.14)] overflow-hidden">
+        <div class="px-6 pt-6 pb-5 border-b border-[#ECE4D8] flex items-start justify-between gap-3 bg-gradient-to-b from-[#FFFFFF] to-[#FAF8F5]">
+          <div>
+            <p class="text-[10px] font-bold tracking-[0.25em] text-[#A8894D] uppercase mb-1">VIP CHECK-IN & SEATING</p>
+            <h2 class="text-[22px] font-black text-[#1B2A4A] tracking-wide leading-tight">貴賓報到與席次導覽</h2>
+          </div>
+          <button onclick="initCheckinTab(true)" class="shrink-0 mt-1 flex items-center gap-1.5 text-xs font-bold text-[#6E6252] bg-white border border-[#E2D8C8] px-3.5 py-2 rounded-full shadow-sm hover:border-[#B89758] hover:text-[#1B2A4A] active:scale-95 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+            <span>重新整理</span>
+          </button>
         </div>
-        <div class="mb-4">
-          <label class="block text-xs font-bold text-gray-500 mb-1">選擇聚餐活動</label>
-          <select id="checkinEventSelect" onchange="onCheckinEventChange()" class="w-full border-2 border-gray-200 bg-gray-50 p-3 rounded-xl outline-none focus:bg-white focus:border-blue-500 font-bold text-sm text-gray-800"></select>
-        </div>
-        <div id="checkinMySeatBox" class="hidden bg-blue-50 border border-blue-200 rounded-xl p-4 mb-4"></div>
-        <div>
-          <label class="block text-xs font-bold text-gray-500 mb-1.5">🔍 搜尋姓名查桌次（免登入／工作人員適用，僅限本場名單）</label>
-          <input type="text" id="checkinSeatSearchInput" oninput="filterCheckinSeating(this.value)" placeholder="輸入姓名關鍵字即時顯示..." class="w-full border-2 border-gray-200 bg-gray-50 p-3 rounded-xl outline-none focus:bg-white focus:border-blue-500 transition font-bold text-sm text-gray-800">
-          <div id="checkinSeatSearchResults" class="mt-3 space-y-2 max-h-72 overflow-y-auto"></div>
+
+        <div class="p-6 space-y-6">
+          <div>
+            <label class="block text-[11px] font-bold tracking-[0.14em] text-[#8C7E6A] uppercase mb-2">選擇活動場次</label>
+            <div class="relative">
+              <select id="checkinEventSelect" onchange="onCheckinEventChange()" class="w-full appearance-none bg-white border border-[#DFD5C5] text-[#1B2A4A] text-sm font-bold pl-4 pr-10 py-3.5 rounded-2xl shadow-sm outline-none focus:border-[#B89758] focus:ring-2 focus:ring-[#B89758]/20 transition"></select>
+              <svg class="w-4 h-4 text-[#A8894D] absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
+            </div>
+          </div>
+
+          <div id="checkinMySeatBox" class="hidden"></div>
+
+          <div class="flex items-center gap-3">
+            <div class="h-px flex-1 bg-[#E7DFD2]"></div>
+            <span class="text-[11px] font-bold tracking-[0.18em] text-[#9E907C]">席次快速檢索</span>
+            <div class="h-px flex-1 bg-[#E7DFD2]"></div>
+          </div>
+
+          <div>
+            <div class="relative">
+              <svg class="w-4 h-4 text-[#A8894D] absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z"></path></svg>
+              <input type="text" id="checkinSeatSearchInput" oninput="filterCheckinSeating(this.value)" placeholder="輸入貴賓姓名或桌次查詢（僅限本場名單）" class="w-full bg-white border border-[#DFD5C5] pl-11 pr-4 py-3.5 rounded-2xl text-sm font-bold text-[#1B2A4A] placeholder-[#B4A898] shadow-sm outline-none focus:border-[#B89758] focus:ring-2 focus:ring-[#B89758]/20 transition">
+            </div>
+            <div id="checkinSeatSearchResults" class="mt-3.5 space-y-2.5 max-h-72 overflow-y-auto"></div>
+          </div>
         </div>
       </div>
     </div>
@@ -318,7 +340,7 @@
     </button>
   </nav>
 
-  <!-- 🌟 強制推進版號至 v=29.0 -->
+  <!-- 🌟 同步版號至 v=29.0 -->
   <script src="config.js?v=29.0"></script>
   <script src="auth_guard.js?v=29.0"></script>
   <script src="member.js?v=29.0"></script>
