@@ -1,4 +1,4 @@
-// 檔案：admin.js (支援活動一鍵置頂與編輯回填置頂狀態)
+// 檔案：admin.js (修復桌次點選觸控競爭 + 補回單席清除 X 鈕 + 榮譽理事長正名)
 
 function formatDateForInput(rawVal) {
   if (!rawVal) return '';
@@ -46,7 +46,8 @@ async function executeSearch(action, params) {
       if(result.results.length === 0) { resDiv.innerHTML = '<p class="text-sm text-red-500 text-center">找不到會員</p>'; return; }
       resDiv.innerHTML = '';
       result.results.forEach(m => {
-        const roleOptions = ['一般會員(校友)', '理事長', '副理事長', '名譽理事長', '友會理事長', '常務監事', '常務理事', '監事', '理事', '顧問', '校長', '會長', '幹部', '幹部(管理員)'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${r}</option>`).join('');
+        const normalizedRole = m.role === '名譽理事長' ? '榮譽理事長' : m.role;
+        const roleOptions = ['一般會員(校友)', '理事長', '副理事長', '榮譽理事長', '友會理事長', '常務監事', '常務理事', '監事', '理事', '顧問', '校長', '會長', '幹部', '幹部(管理員)'].map(r => `<option value="${r}" ${normalizedRole === r ? 'selected' : ''}>${r}</option>`).join('');
         const grantBtnHtml = `<button onclick="grantAdminAction('${m.lineUserId}', '${escapeHtml(m.name)}')" class="mt-2 w-full bg-purple-100 text-purple-800 border border-purple-300 font-bold py-2 rounded text-sm">👑 授予系統管理員權限</button>`;
         resDiv.innerHTML += `
           <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
@@ -361,7 +362,6 @@ async function loadAdminEvents() {
   } catch(e) { container.innerHTML = '載入失敗'; }
 }
 
-// 🌟 一鍵切換活動置頂狀態
 async function togglePinEventAction(eventId, targetPinState) {
   document.getElementById('loadingView').classList.remove('hidden');
   try {
@@ -534,7 +534,10 @@ let currentSeatingEventId = "";
 let currentSeatingEventTitle = "";
 let seatingData = [];
 let sortedSeatingMembers = [];
+let isLoadingSeatingMembers = false;
 let isSeatImeComposing = false;
+let isSelectingSeatMember = false;
+let activeDropdownContext = { tableId: '', seatIndex: -1, matches: [] };
 
 function normalizeTableStructure(table) {
   if (!table.baseSeats) {
@@ -594,6 +597,17 @@ function toggleSeatNote(tableId, seatIndex, tag) {
   renderSeatingGrid();
 }
 
+// 🌟 一鍵清除該席姓名與特殊標記
+function clearSeatGuest(tableId, seatIndex) {
+  const table = seatingData.find(t => t.id === tableId);
+  if (!table) return;
+  normalizeTableStructure(table);
+  table.guests[seatIndex] = "";
+  table.notes[seatIndex] = "";
+  hideSeatDropdown();
+  renderSeatingGrid();
+}
+
 function addExtraSeat(tableId) {
   const table = seatingData.find(t => t.id === tableId);
   if (!table) return;
@@ -630,7 +644,7 @@ function getOrCreateSeatDropdown() {
     dd.className = 'fixed z-[80] hidden bg-white border border-[#DFD5C5] rounded-2xl shadow-2xl max-h-60 overflow-y-auto divide-y divide-[#F0EAE0]';
     document.body.appendChild(dd);
 
-    document.addEventListener('click', (e) => {
+    document.addEventListener('pointerdown', (e) => {
       if (!e.target.closest('#customSeatDropdown') && !e.target.closest('.seat-input-wrap')) {
         dd.classList.add('hidden');
       }
@@ -644,12 +658,36 @@ function hideSeatDropdown() {
   if (dd) dd.classList.add('hidden');
 }
 
+function positionSeatDropdown(dd, inputEl) {
+  const rect = inputEl.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const maxW = Math.max(rect.width + 44, 270);
+  const leftPos = Math.min(rect.left, window.innerWidth - maxW - 12);
+
+  dd.style.width = `${maxW}px`;
+  dd.style.left = `${Math.max(8, leftPos)}px`;
+  if (spaceBelow < 220 && rect.top > 240) {
+    dd.style.top = 'auto';
+    dd.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+  } else {
+    dd.style.bottom = 'auto';
+    dd.style.top = `${rect.bottom + 6}px`;
+  }
+}
+
 function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false) {
   const dd = getOrCreateSeatDropdown();
   const keyword = forceAll ? '' : (inputEl.value || '').trim().toLowerCase();
 
   if (!forceAll && keyword.length === 0) {
     dd.classList.add('hidden');
+    return;
+  }
+
+  if (sortedSeatingMembers.length === 0 && isLoadingSeatingMembers) {
+    positionSeatDropdown(dd, inputEl);
+    dd.innerHTML = `<div class="px-4 py-3 text-xs font-bold text-[#8C7E6A] text-center">載入排序名單中，請稍候...</div>`;
+    dd.classList.remove('hidden');
     return;
   }
 
@@ -666,36 +704,27 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
     return;
   }
 
-  const rect = inputEl.getBoundingClientRect();
-  const spaceBelow = window.innerHeight - rect.bottom;
-  const maxW = Math.max(rect.width + 44, 260);
-  const leftPos = Math.min(rect.left, window.innerWidth - maxW - 12);
-
-  dd.style.width = `${maxW}px`;
-  dd.style.left = `${Math.max(8, leftPos)}px`;
-  if (spaceBelow < 220 && rect.top > 240) {
-    dd.style.top = 'auto';
-    dd.style.bottom = `${window.innerHeight - rect.top + 6}px`;
-  } else {
-    dd.style.bottom = 'auto';
-    dd.style.top = `${rect.bottom + 6}px`;
-  }
+  const sliced = matches.slice(0, 60);
+  activeDropdownContext = { tableId: tableId, seatIndex: seatIndex, matches: sliced };
+  positionSeatDropdown(dd, inputEl);
 
   const getRoleBadge = (role) => {
-    if (!role || role === '一般會員(校友)') {
+    const cleanRole = role === '名譽理事長' ? '榮譽理事長' : role;
+    if (!cleanRole || cleanRole === '一般會員(校友)') {
       return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-500">貴賓</span>`;
     }
-    if (role.includes('理事長') || role === '校長' || role === '會長') {
-      return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">${escapeHtml(role)}</span>`;
+    if (cleanRole.includes('理事長') || cleanRole === '校長' || cleanRole === '會長') {
+      return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">${escapeHtml(cleanRole)}</span>`;
     }
-    if (role.includes('理事') || role.includes('監事')) {
-      return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">${escapeHtml(role)}</span>`;
+    if (cleanRole.includes('理事') || cleanRole.includes('監事')) {
+      return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-800">${escapeHtml(cleanRole)}</span>`;
     }
-    return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">${escapeHtml(role)}</span>`;
+    return `<span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">${escapeHtml(cleanRole)}</span>`;
   };
 
-  dd.innerHTML = matches.slice(0, 60).map(m => `
-    <div onmousedown="event.preventDefault()" onclick="selectSeatMember('${escapeHtml(tableId)}', ${seatIndex}, '${escapeHtml(m.display)}')" class="px-3.5 py-2.5 hover:bg-[#FAF8F5] active:bg-[#F0EAE0] cursor-pointer flex items-center justify-between gap-2">
+  // 🌟 使用 onpointerdown / onmousedown 阻止輸入框提前失焦，並透過索引精準套用完整姓名與職務
+  dd.innerHTML = sliced.map((m, idx) => `
+    <div onpointerdown="event.preventDefault(); selectSeatMemberByIdx(${idx});" onmousedown="event.preventDefault()" onclick="selectSeatMemberByIdx(${idx})" class="px-3.5 py-2.5 hover:bg-[#FAF8F5] active:bg-[#F0EAE0] cursor-pointer flex items-center justify-between gap-2 select-none">
       <span class="text-sm font-bold text-[#1B2A4A] truncate">${escapeHtml(m.display)}</span>
       ${getRoleBadge(m.role)}
     </div>
@@ -704,31 +733,47 @@ function showSeatDropdownForInput(inputEl, tableId, seatIndex, forceAll = false)
   dd.classList.remove('hidden');
 }
 
-function selectSeatMember(tableId, seatIndex, displayVal) {
-  if (!checkDuplicateSeatGuest(tableId, seatIndex, displayVal)) {
+// 🌟 核心修復：透過鎖定狀態與索引寫入完整「姓名 (職務・屆數)」，不再被 blur 覆寫回姓氏
+function selectSeatMemberByIdx(idx) {
+  if (isSelectingSeatMember) return;
+  const { tableId, seatIndex, matches } = activeDropdownContext;
+  const chosen = matches[idx];
+  if (!tableId || seatIndex < 0 || !chosen) return;
+
+  isSelectingSeatMember = true;
+  isSeatImeComposing = false;
+  try {
+    if (!checkDuplicateSeatGuest(tableId, seatIndex, chosen.display)) {
+      hideSeatDropdown();
+      return;
+    }
+    updateGuestName(tableId, seatIndex, chosen.display);
     hideSeatDropdown();
-    return;
+    renderSeatingGrid();
+  } finally {
+    setTimeout(() => { isSelectingSeatMember = false; }, 120);
   }
-  updateGuestName(tableId, seatIndex, displayVal);
-  hideSeatDropdown();
-  renderSeatingGrid();
 }
 
 function handleSeatInput(inputEl, tableId, seatIndex) {
+  if (isSelectingSeatMember) return;
   updateGuestName(tableId, seatIndex, inputEl.value);
   if (isSeatImeComposing) return;
   showSeatDropdownForInput(inputEl, tableId, seatIndex, false);
 }
 
-function handleSeatChange(inputEl, tableId, seatIndex) {
+function handleSeatBlur(inputEl, tableId, seatIndex) {
+  if (isSelectingSeatMember) return;
   const val = inputEl.value;
   if (val.trim() && !checkDuplicateSeatGuest(tableId, seatIndex, val)) {
     inputEl.value = '';
     updateGuestName(tableId, seatIndex, '');
+    renderSeatingGrid();
   } else {
     updateGuestName(tableId, seatIndex, val);
+    // 僅在狀態有變化（例如從空白變成有輸入名字，需要顯示清除 X 與 +伉儷按鈕）時重繪
+    renderSeatingGrid();
   }
-  renderSeatingGrid();
 }
 
 function toggleSeatDropdownBtn(tableId, seatIndex) {
@@ -777,6 +822,25 @@ function addCompanionSeat(tableId, seatIndex, companionType) {
   renderSeatingGrid();
 }
 
+async function fetchSortedSeatingMembers() {
+  if (isLoadingSeatingMembers) return;
+  isLoadingSeatingMembers = true;
+  try {
+    const res = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({ action: 'getSortedMembersForSeating', callerId: currentUserLineId })
+    });
+    const data = await res.json();
+    if (data.status === 'success' && Array.isArray(data.members)) {
+      sortedSeatingMembers = data.members;
+    }
+  } catch (e) {} finally {
+    isLoadingSeatingMembers = false;
+  }
+}
+
 async function openSeatingManager(eventId, title) {
   currentSeatingEventId = eventId;
   currentSeatingEventTitle = title || "餐會活動";
@@ -786,16 +850,7 @@ async function openSeatingManager(eventId, title) {
   hideSeatDropdown();
   
   if (sortedSeatingMembers.length === 0) {
-    fetch(GAS_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      redirect: 'follow',
-      body: JSON.stringify({ action: 'getSortedMembersForSeating', callerId: currentUserLineId })
-    }).then(res => res.json()).then(res => {
-      if (res.status === 'success' && Array.isArray(res.members)) {
-        sortedSeatingMembers = res.members;
-      }
-    }).catch(() => {});
+    fetchSortedSeatingMembers();
   }
 
   document.getElementById('printableSeating').innerHTML = '<p class="text-center py-10 text-[#8C7E6A] font-bold">讀取中...</p>';
@@ -881,6 +936,11 @@ function renderSeatingGrid() {
         <button type="button" onclick="toggleSeatNote('${table.id}', ${i}, '兒童')" class="no-print shrink-0 text-[10px] font-bold px-1.5 py-1 rounded border transition whitespace-nowrap ${isKid ? 'bg-sky-600 text-white border-sky-700 shadow-sm' : 'bg-white text-gray-400 border-gray-200 hover:border-sky-400 hover:text-sky-600'}" title="標記兒童座位">童</button>
       `;
 
+      // 🌟 補回單席一鍵清除「✕」按鈕（只要該席有資料就顯示）
+      const clearBtnHtml = val
+        ? `<button type="button" onclick="clearSeatGuest('${table.id}', ${i})" class="no-print shrink-0 w-6 h-6 flex items-center justify-center rounded-full bg-rose-50 text-rose-500 hover:bg-rose-100 hover:text-rose-700 active:scale-90 transition font-bold text-xs" title="清除此座位">✕</button>`
+        : '';
+
       seatHtml += `
         <div class="seat-input-wrap flex items-center border-b border-[#EFE9DF] py-1.5 gap-1 ${isExtraSeat ? 'bg-[#FDFBF7] px-1 rounded-lg' : ''}">
           <span class="w-6 text-center text-xs ${isExtraSeat ? 'text-emerald-700 bg-emerald-50 rounded' : 'text-[#A8894D]'} font-bold shrink-0">${i+1}</span>
@@ -892,13 +952,14 @@ function renderSeatingGrid() {
             oncompositionstart="isSeatImeComposing=true; hideSeatDropdown();"
             oncompositionend="isSeatImeComposing=false; handleSeatInput(this, '${table.id}', ${i});"
             oninput="handleSeatInput(this, '${table.id}', ${i})"
-            onchange="handleSeatChange(this, '${table.id}', ${i})"
+            onblur="handleSeatBlur(this, '${table.id}', ${i})"
             placeholder="${isExtraSeat ? '加開席位（素食/兒童/特別）' : '輸入或點右側選單'}"
             class="flex-1 min-w-0 bg-transparent outline-none p-1 text-sm font-bold ${isCompanionSeat ? 'text-rose-700' : 'text-[#1B2A4A]'} placeholder-[#C8BEB0]"
           >
           ${noteControlsHtml}
           ${companionControlsHtml}
-          <button type="button" onclick="toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-[#8C7E6A] hover:bg-[#FAF8F5] hover:text-[#1B2A4A] active:scale-90 transition" title="展開排序名單">
+          ${clearBtnHtml}
+          <button type="button" onpointerdown="event.preventDefault(); toggleSeatDropdownBtn('${table.id}', ${i});" onclick="toggleSeatDropdownBtn('${table.id}', ${i})" class="no-print shrink-0 w-7 h-7 flex items-center justify-center rounded-md text-[#8C7E6A] hover:bg-[#FAF8F5] hover:text-[#1B2A4A] active:scale-90 transition" title="展開排序名單">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"></path></svg>
           </button>
         </div>`;
