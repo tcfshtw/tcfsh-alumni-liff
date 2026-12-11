@@ -1,5 +1,5 @@
 // 檔案：main.js
-// 說明：負責系統初始化與分頁切換，管理員驗證已完全交由 auth_guard.js 獨立處理 (v24.0 支援報到頁桌次速查)
+// 說明：負責系統初始化與分頁切換，管理員驗證已完全交由 auth_guard.js 獨立處理
 
 function getInitialTab() {
   const urlParams = new URLSearchParams(window.location.search);
@@ -82,4 +82,8 @@ function toggleAdvanced() {
   else { advBox.classList.add('hidden'); icon.innerText = "▼"; }
 }
 
-window.onload = initializeApp;
+if (document.readyState === 'complete') {
+  initializeApp();
+} else {
+  window.addEventListener('load', initializeApp);
+}
