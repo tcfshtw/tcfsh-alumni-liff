@@ -1,4 +1,4 @@
-// 檔案：admin.js (v24.0 桌次管理背景鎖定與 XSS 防護)
+// 檔案：admin.js (v25.0 一鍵匯出座位資料表 CSV + 高畫質座位圖 PNG)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -266,13 +266,14 @@ async function viewEventResults(eventId, year, title, type) {
 }
 
 let currentSeatingEventId = "";
+let currentSeatingEventTitle = "";
 let seatingData = [];
 
 async function openSeatingManager(eventId, title) {
   currentSeatingEventId = eventId;
-  document.getElementById('seatingEventTitle').innerText = title + " - 桌次安排";
+  currentSeatingEventTitle = title || "餐會活動";
+  document.getElementById('seatingEventTitle').innerText = currentSeatingEventTitle + " - 桌次安排";
   document.getElementById('view-seating').classList.remove('hidden');
-  // 🌟 鎖定底層 body 捲動，讓手指滑動 100% 作用在桌次清單上
   document.body.classList.add('overflow-hidden');
   
   if (document.getElementById('memberDatalist').options.length === 0) {
@@ -337,6 +338,205 @@ async function saveSeatingToServer() {
       if (typeof loadEvents === 'function') loadEvents();
     } else alert("❌ 儲存失敗");
   } catch(e) { alert("❌ 連線錯誤"); } finally { btn.innerText = "💾 儲存"; btn.disabled = false; }
+}
+
+// 🛡️ 資安防護：CSV 欄位消毒，防範 Excel 公式注入 (Formula Injection)
+function sanitizeCsvCell(val) {
+  let str = (val === null || val === undefined) ? '' : String(val).trim();
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = "'" + str;
+  }
+  if (/[",\n\r]/.test(str)) {
+    str = '"' + str.replace(/"/g, '""') + '"';
+  }
+  return str;
+}
+
+// 🌟 一鍵匯出座位資料表 (Excel 相容 UTF-8 BOM CSV)
+function exportSeatingCSV() {
+  if (!seatingData || seatingData.length === 0) {
+    alert("目前尚無任何桌次資料可以匯出！");
+    return;
+  }
+
+  let rows = [['桌次名稱', '桌型', '座號', '貴賓姓名']];
+  seatingData.forEach(table => {
+    const typeLabel = table.type === 'main' ? '主桌' : '一般桌';
+    for (let i = 0; i < table.seats; i++) {
+      const guestName = (table.guests && table.guests[i]) ? String(table.guests[i]).trim() : '';
+      rows.push([table.name || '未命名桌', typeLabel, i + 1, guestName]);
+    }
+  });
+
+  const csvContent = "\uFEFF" + rows.map(r => r.map(sanitizeCsvCell).join(',')).join('\r\n');
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const safeFileTitle = (currentSeatingEventTitle || '餐會活動').replace(/[:\\/?*\[\]]/g, '_');
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `${safeFileTitle}_座位資料表.csv`);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// 🌟 一鍵匯出高畫質座位圖 (Canvas 繪製 PNG + 彈窗預覽)
+function exportSeatingChartImage() {
+  if (!seatingData || seatingData.length === 0) {
+    alert("目前尚無任何桌次資料可以繪製座位圖！");
+    return;
+  }
+
+  const mainTables = seatingData.filter(t => t.type === 'main');
+  const normalTables = seatingData.filter(t => t.type !== 'main');
+  const totalGuests = seatingData.reduce((sum, t) => sum + (t.guests ? t.guests.filter(g => g && String(g).trim() !== '').length : 0), 0);
+
+  const padding = 48;
+  const colGap = 28;
+  const rowGap = 28;
+  const cardWidth = 360;
+  const cols = normalTables.length >= 3 ? 3 : Math.max(normalTables.length, mainTables.length, 2);
+  const canvasWidth = padding * 2 + cols * cardWidth + (cols - 1) * colGap;
+
+  function calcCardHeight(table) {
+    const rowsCount = Math.ceil(table.seats / 2);
+    return 56 + rowsCount * 32 + 20;
+  }
+
+  let currentY = 185; // 標題區 + 舞台區高度
+  const mainRowHeight = mainTables.length > 0 ? Math.max(...mainTables.map(calcCardHeight)) : 0;
+  if (mainTables.length > 0) {
+    currentY += mainRowHeight + rowGap + 12;
+  }
+
+  let normalRowHeights = [];
+  for (let i = 0; i < normalTables.length; i += cols) {
+    const slice = normalTables.slice(i, i + cols);
+    const maxH = Math.max(...slice.map(calcCardHeight));
+    normalRowHeights.push(maxH);
+    currentY += maxH + rowGap;
+  }
+
+  const canvasHeight = currentY + padding;
+  const scale = 2; // 2x 高解析度輸出
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasWidth * scale;
+  canvas.height = canvasHeight * scale;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(scale, scale);
+
+  // 背景
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+
+  // 頂部標題橫幅
+  ctx.fillStyle = '#1E3A8A';
+  ctx.fillRect(0, 0, canvasWidth, 108);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 28px "Microsoft JhengHei", "PingFang TC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`中華民國臺中一中校友總會｜${currentSeatingEventTitle}`, canvasWidth / 2, 50);
+
+  ctx.fillStyle = '#BFDBFE';
+  ctx.font = 'bold 16px "Microsoft JhengHei", "PingFang TC", sans-serif';
+  ctx.fillText(`總桌數：${seatingData.length} 桌　｜　已排定人數：${totalGuests} 人`, canvasWidth / 2, 84);
+
+  // 舞台區
+  const stageW = Math.min(canvasWidth - padding * 2, 460);
+  const stageX = (canvasWidth - stageW) / 2;
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(stageX, 126, stageW, 38);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 18px "Microsoft JhengHei", "PingFang TC", sans-serif';
+  ctx.fillText('🎤 舞 台 / 主 席 台', canvasWidth / 2, 151);
+
+  function drawTableCard(table, x, y, w, h) {
+    const isMain = table.type === 'main';
+    // 卡片陰影與外框
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = isMain ? '#9333EA' : '#CBD5E1';
+    ctx.lineWidth = isMain ? 2.5 : 1.5;
+    ctx.strokeRect(x, y, w, h);
+
+    // 卡片標題列
+    ctx.fillStyle = isMain ? '#6B21A8' : '#1E40AF';
+    ctx.fillRect(x, y, w, 44);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = 'bold 18px "Microsoft JhengHei", "PingFang TC", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(table.name || '未命名桌', x + 16, y + 29);
+
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 13px "Microsoft JhengHei", "PingFang TC", sans-serif';
+    ctx.fillStyle = isMain ? '#F3E8FF' : '#DBEAFE';
+    ctx.fillText(`${table.seats} 人桌`, x + w - 16, y + 27);
+
+    // 繪製雙欄座位
+    const colW = (w - 32) / 2;
+    for (let i = 0; i < table.seats; i++) {
+      const colIdx = i % 2;
+      const rowIdx = Math.floor(i / 2);
+      const sx = x + 16 + colIdx * colW;
+      const sy = y + 68 + rowIdx * 32;
+
+      // 座號圓標
+      ctx.fillStyle = isMain ? '#F3E8FF' : '#EFF6FF';
+      ctx.beginPath();
+      ctx.arc(sx + 10, sy - 5, 11, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isMain ? '#6B21A8' : '#1E40AF';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(i + 1), sx + 10, sy - 1);
+
+      // 貴賓姓名
+      const gName = (table.guests && table.guests[i]) ? String(table.guests[i]).trim() : '';
+      ctx.fillStyle = gName ? '#0F172A' : '#CBD5E1';
+      ctx.font = gName ? 'bold 14px "Microsoft JhengHei", "PingFang TC", sans-serif' : '13px sans-serif';
+      ctx.textAlign = 'left';
+      const displayText = gName ? (gName.length > 9 ? gName.slice(0, 9) + '…' : gName) : '（空位）';
+      ctx.fillText(displayText, sx + 26, sy);
+    }
+  }
+
+  let drawY = 185;
+  // 繪製主桌（置中排列）
+  if (mainTables.length > 0) {
+    const totalMainW = mainTables.length * cardWidth + (mainTables.length - 1) * colGap;
+    let startX = (canvasWidth - totalMainW) / 2;
+    mainTables.forEach((t, idx) => {
+      drawTableCard(t, startX + idx * (cardWidth + colGap), drawY, cardWidth, mainRowHeight);
+    });
+    drawY += mainRowHeight + rowGap + 12;
+  }
+
+  // 繪製一般桌
+  let rIdx = 0;
+  for (let i = 0; i < normalTables.length; i += cols) {
+    const slice = normalTables.slice(i, i + cols);
+    const rowH = normalRowHeights[rIdx++];
+    slice.forEach((t, cIdx) => {
+      drawTableCard(t, padding + cIdx * (cardWidth + colGap), drawY, cardWidth, rowH);
+    });
+    drawY += rowH + rowGap;
+  }
+
+  const dataUrl = canvas.toDataURL('image/png');
+  const safeFileTitle = (currentSeatingEventTitle || '餐會活動').replace(/[:\\/?*\[\]]/g, '_');
+
+  // 顯示預覽視窗並綁定下載
+  const previewImg = document.getElementById('seatingChartPreviewImg');
+  const dlLink = document.getElementById('seatingChartDownloadLink');
+  if (previewImg) previewImg.src = dataUrl;
+  if (dlLink) {
+    dlLink.href = dataUrl;
+    dlLink.setAttribute('download', `${safeFileTitle}_座位圖.png`);
+  }
+  document.getElementById('seatingChartModal').classList.remove('hidden');
 }
 
 let votingOptionsCount = 0;
