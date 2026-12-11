@@ -1,4 +1,4 @@
-// 檔案：admin.js (v26.0 新增理監事／顧問 Excel 批次匯入引擎)
+// 檔案：admin.js (v27.0 新增衝突資料表檢視與合併管理介面)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -194,6 +194,79 @@ async function executeBoardImport() {
   } finally {
     btn.disabled = false;
     btn.innerText = "✅ 確認併入會員資料庫";
+  }
+}
+
+// 🌟 衝突資料表檢視與合併管理引擎
+async function loadConflictMembers() {
+  const container = document.getElementById('conflictMembersContainer');
+  if (!container) return;
+  container.innerHTML = '<p class="text-xs text-gray-500 text-center py-2">讀取衝突資料表中...</p>';
+
+  try {
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({ action: 'getConflictMembers', callerId: currentUserLineId })
+    });
+    const result = await response.json();
+    if (result.status === 'success') {
+      if (!result.conflicts || result.conflicts.length === 0) {
+        container.innerHTML = '<p class="text-xs text-emerald-700 bg-emerald-50 p-3 rounded-lg text-center font-bold">✅ 目前沒有任何衝突資料，資料庫狀態乾淨！</p>';
+        return;
+      }
+      container.innerHTML = result.conflicts.map(c => `
+        <div class="bg-amber-50/60 border border-amber-200 rounded-xl p-3.5 space-y-2">
+          <div class="flex justify-between items-center">
+            <span class="font-bold text-gray-900 text-sm">${escapeHtml(c.name)} <span class="text-gray-500 font-normal">(${escapeHtml(c.cohort)}屆)</span></span>
+            <span class="bg-amber-200 text-amber-900 text-xs font-bold px-2 py-0.5 rounded">${escapeHtml(c.oldRole || '無身分')}</span>
+          </div>
+          <div class="text-xs text-gray-600 space-y-0.5">
+            <p>原電話：${escapeHtml(c.oldPhone || '無')} ｜ 原學號：${escapeHtml(c.oldStudentId || '無')}</p>
+            <p class="text-[11px] text-gray-400">隔離時間：${escapeHtml(c.conflictTime)}</p>
+          </div>
+          <div class="flex gap-2 pt-1">
+            <button onclick="handleConflictAction('${escapeHtml(c.conflictId)}', 'merge_role', '${escapeHtml(c.name)}', '${escapeHtml(c.oldRole || '原資料')}')" class="flex-1 bg-blue-600 text-white text-xs font-bold py-2 rounded-lg hover:bg-blue-700 transition">🔄 合併原身分至本人</button>
+            <button onclick="handleConflictAction('${escapeHtml(c.conflictId)}', 'dismiss', '${escapeHtml(c.name)}', '')" class="px-3 bg-gray-200 text-gray-700 text-xs font-bold py-2 rounded-lg hover:bg-gray-300 transition">🗑️ 忽略</button>
+          </div>
+        </div>
+      `).join('');
+    } else {
+      container.innerHTML = `<p class="text-xs text-red-500 text-center py-2">❌ ${escapeHtml(result.message)}</p>`;
+    }
+  } catch (e) {
+    container.innerHTML = '<p class="text-xs text-red-500 text-center py-2">❌ 連線錯誤</p>';
+  }
+}
+
+async function handleConflictAction(conflictId, mode, name, role) {
+  const msg = mode === 'merge_role'
+    ? `確定要將原匯入的「${role}」身分與缺漏欄位合併至「${name}」的 LINE 會員資料嗎？`
+    : `確定要忽略並移除「${name}」這筆衝突資料嗎？`;
+  if (!confirm(msg)) return;
+
+  try {
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'resolveConflictAction',
+        callerId: currentUserLineId,
+        conflictId: conflictId,
+        mode: mode
+      })
+    });
+    const result = await response.json();
+    if (result.status === 'success') {
+      alert("✅ " + result.message);
+      loadConflictMembers();
+    } else {
+      alert("❌ " + result.message);
+    }
+  } catch (e) {
+    alert("❌ 連線錯誤");
   }
 }
 
