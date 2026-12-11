@@ -1,10 +1,8 @@
-// 檔案：admin.js (全自動版號 + 編輯活動日期精準解析 + 桌次加位與素食兒童標記)
+// 檔案：admin.js (支援活動一鍵置頂與編輯回填置頂狀態)
 
-// 🌟 精準解析日期字串為 <input type="datetime-local"> 所需的本地時間格式 (YYYY-MM-DDTHH:mm)
 function formatDateForInput(rawVal) {
   if (!rawVal) return '';
   const str = String(rawVal).trim();
-  // 若帶有 UTC (Z) 或時區偏移，轉為本地時間（台灣 GMT+8）再格式化，避免差 8 小時
   if (str.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(str)) {
     const d = new Date(str);
     if (!isNaN(d.getTime())) {
@@ -333,18 +331,25 @@ async function loadAdminEvents() {
       container.innerHTML = '';
       if(result.events.length === 0) container.innerHTML = '<p class="text-sm text-gray-500">目前無活動</p>';
       result.events.forEach(evt => {
+        const isPinned = !!evt.isPinned;
+        const pinBadgeHtml = isPinned
+          ? `<span class="inline-block bg-[#1B2A4A] text-[#F2DCAB] border border-[#C8A96E] text-[10px] font-bold px-2 py-0.5 rounded-full mr-1.5">📌 置頂中</span>`
+          : '';
+        const pinBtnHtml = `<button onclick="togglePinEventAction('${evt.id}', ${!isPinned})" class="flex-1 ${isPinned ? 'bg-[#1B2A4A] text-[#F2DCAB]' : 'bg-[#FAF8F5] text-[#1B2A4A] border border-[#C8A96E]'} px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:opacity-90 transition">${isPinned ? '取消置頂' : '📌 設為置頂'}</button>`;
+
         const seatingBtn = String(evt.type).includes('聚餐') ? `<button onclick="openSeatingManager('${evt.id}', '${escapeHtml(evt.title)}')" class="w-full bg-[#1B2A4A] text-[#F2DCAB] px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#253860]">🍽️ 進入桌次安排系統</button>` : '';
         const resultBtn = `<button onclick="viewEventResults('${evt.id}', '${String(evt.date).substring(0,4)}', '${escapeHtml(evt.title)}', '${escapeHtml(evt.type)}')" class="w-full bg-teal-700 text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-teal-800">📊 檢視參與/結果</button>`;
         const actionHtml = `
           <div class="flex gap-2 mt-2">
-            <button onclick="editEventAction('${evt.id}')" class="flex-1 bg-amber-100 text-amber-800 px-3 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-amber-200">✏️ 編輯修改</button>
-            <button onclick="deleteEventAction('${evt.id}', '${escapeHtml(evt.title)}')" class="flex-1 bg-red-100 text-red-700 px-3 py-2 rounded-xl text-sm font-bold shadow-sm hover:bg-red-200">🗑️ 刪除活動</button>
+            ${pinBtnHtml}
+            <button onclick="editEventAction('${evt.id}')" class="flex-1 bg-amber-100 text-amber-800 px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:bg-amber-200">✏️ 編輯</button>
+            <button onclick="deleteEventAction('${evt.id}', '${escapeHtml(evt.title)}')" class="flex-1 bg-red-100 text-red-700 px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:bg-red-200">🗑️ 刪除</button>
           </div>
         `;
         
         container.innerHTML += `
-          <div class="border border-[#E6DDD0] p-4 rounded-2xl bg-white mb-3 shadow-sm">
-            <div class="font-bold text-[#1B2A4A] text-base">${escapeHtml(evt.title || '未命名')}</div>
+          <div class="border ${isPinned ? 'border-[#C8A96E]' : 'border-[#E6DDD0]'} p-4 rounded-2xl bg-white mb-3 shadow-sm">
+            <div class="font-bold text-[#1B2A4A] text-base flex items-center flex-wrap gap-y-1">${pinBadgeHtml}<span>${escapeHtml(evt.title || '未命名')}</span></div>
             <div class="text-xs text-[#8C7E6A] mt-1">📅 ${escapeHtml(String(evt.date || '').replace('T', ' '))} | 📍 ${escapeHtml(evt.location || '無')}</div>
             <div class="text-xs text-[#8C7E6A] mt-1">🏷️ ${escapeHtml(evt.type || '活動')} | 👥 ${escapeHtml(evt.targetRoles || '無')}</div>
             ${seatingBtn}
@@ -354,6 +359,36 @@ async function loadAdminEvents() {
       });
     }
   } catch(e) { container.innerHTML = '載入失敗'; }
+}
+
+// 🌟 一鍵切換活動置頂狀態
+async function togglePinEventAction(eventId, targetPinState) {
+  document.getElementById('loadingView').classList.remove('hidden');
+  try {
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'toggleEventPin',
+        callerId: currentUserLineId,
+        eventId: eventId,
+        isPinned: targetPinState
+      })
+    });
+    const result = await response.json();
+    document.getElementById('loadingView').classList.add('hidden');
+    if (result.status === 'success') {
+      alert("✅ " + result.message);
+      loadAdminEvents();
+      if (typeof loadEvents === 'function') loadEvents();
+    } else {
+      alert("❌ " + (result.message || "操作失敗"));
+    }
+  } catch (e) {
+    document.getElementById('loadingView').classList.add('hidden');
+    alert("❌ 連線錯誤");
+  }
 }
 
 function editEventAction(eventId) {
@@ -376,6 +411,7 @@ function editEventAction(eventId) {
     document.getElementById('evRole').value = evt.targetRoles || '全體';
     toggleRoleInput();
     document.getElementById('evCohort').value = (evt.targetCohorts !== '全部' && evt.targetCohorts !== '不適用') ? (evt.targetCohorts || '') : '';
+    if (document.getElementById('evPinned')) document.getElementById('evPinned').checked = !!evt.isPinned;
     document.getElementById('evContent').value = evt.content || '';
 
     selectedImages = evt.imageUrls ? String(evt.imageUrls).split(',').filter(u => u !== "") : [];
