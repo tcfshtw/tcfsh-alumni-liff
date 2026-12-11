@@ -1,4 +1,4 @@
-// 檔案：admin.js (v25.0 一鍵匯出座位資料表 CSV + 高畫質座位圖 PNG)
+// 檔案：admin.js (v26.0 新增理監事／顧問 Excel 批次匯入引擎)
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -88,6 +88,113 @@ async function grantAdminAction(targetLineId, name) {
     const result = await response.json();
     if (result.status === 'success') alert("✅ 授權成功！"); else alert("❌ 失敗: " + result.message);
   } catch(err) { alert("❌ 發生錯誤"); }
+}
+
+// 🌟 理監事／顧問 Excel 批次匯入引擎
+let pendingBoardMembers = [];
+
+function detectColumnValue(rowObj, candidateKeys) {
+  const keys = Object.keys(rowObj);
+  for (let cKey of candidateKeys) {
+    const found = keys.find(k => k.trim().includes(cKey));
+    if (found && rowObj[found] !== undefined && rowObj[found] !== null && String(rowObj[found]).trim() !== '') {
+      return String(rowObj[found]).trim();
+    }
+  }
+  return '';
+}
+
+function handleBoardExcelFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (typeof XLSX === 'undefined') {
+    alert("❌ Excel 解析元件尚未載入，請重新整理網頁後再試。");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+      const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rawRows = XLSX.utils.sheet_to_json(firstSheet, { defval: '' });
+
+      pendingBoardMembers = [];
+      rawRows.forEach(row => {
+        const name = detectColumnValue(row, ['真實姓名', '姓名', '名字']);
+        const cohort = detectColumnValue(row, ['畢業屆數', '屆數', '屆別', '屆次']);
+        const role = detectColumnValue(row, ['會員身分', '身份別', '身分', '身份', '職稱', '職務']);
+        const phone = detectColumnValue(row, ['聯絡電話', '手機', '電話']);
+        const gender = detectColumnValue(row, ['性別']);
+        const studentId = detectColumnValue(row, ['在學學號', '學號']);
+
+        if (name && cohort) {
+          pendingBoardMembers.push({ name, cohort, role, phone, gender, studentId });
+        }
+      });
+
+      const previewBox = document.getElementById('boardImportPreviewBox');
+      const summaryEl = document.getElementById('boardImportSummary');
+      const listEl = document.getElementById('boardImportList');
+
+      if (pendingBoardMembers.length === 0) {
+        alert("⚠️ 檔案中找不到同時包含「姓名」與「屆數」的有效資料列，請確認表頭名稱。");
+        previewBox.classList.add('hidden');
+        return;
+      }
+
+      summaryEl.innerText = `已解析「${file.name}」，共找到 ${pendingBoardMembers.length} 筆有效名單（確認後將由後端自動比對防重複並辨識身分）：`;
+      listEl.innerHTML = pendingBoardMembers.slice(0, 30).map((m, i) => `
+        <div class="flex justify-between items-center bg-gray-50 px-3 py-1.5 rounded border border-gray-200">
+          <span class="font-bold text-gray-800">${i + 1}. ${escapeHtml(m.name)} <span class="text-gray-400 font-normal">(${escapeHtml(m.cohort)}屆)</span></span>
+          <span class="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">${escapeHtml(m.role || '一般會員(校友)')}</span>
+        </div>
+      `).join('') + (pendingBoardMembers.length > 30 ? `<p class="text-center text-gray-400 py-1">...其餘 ${pendingBoardMembers.length - 30} 筆將於送出時一併處理</p>` : '');
+
+      previewBox.classList.remove('hidden');
+    } catch (err) {
+      alert("❌ 解析 Excel 失敗：" + err.message);
+    } finally {
+      event.target.value = '';
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+async function executeBoardImport() {
+  if (pendingBoardMembers.length === 0) return;
+  if (!confirm(`確定要將這 ${pendingBoardMembers.length} 筆名單併入會員資料庫嗎？\n（系統會自動略過已存在的同姓名+同屆數資料）`)) return;
+
+  const btn = document.getElementById('confirmBoardImportBtn');
+  btn.disabled = true;
+  btn.innerText = "正在比對並併入資料庫...";
+
+  try {
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'importBoardMembers',
+        callerId: currentUserLineId,
+        members: pendingBoardMembers
+      })
+    });
+    const result = await response.json();
+    if (result.status === 'success') {
+      alert(result.message);
+      pendingBoardMembers = [];
+      document.getElementById('boardImportPreviewBox').classList.add('hidden');
+    } else {
+      alert("❌ 匯入失敗：" + result.message);
+    }
+  } catch (e) {
+    alert("❌ 連線錯誤：" + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.innerText = "✅ 確認併入會員資料庫";
+  }
 }
 
 window.adminEvents = []; 
@@ -340,7 +447,6 @@ async function saveSeatingToServer() {
   } catch(e) { alert("❌ 連線錯誤"); } finally { btn.innerText = "💾 儲存"; btn.disabled = false; }
 }
 
-// 🛡️ 資安防護：CSV 欄位消毒，防範 Excel 公式注入 (Formula Injection)
 function sanitizeCsvCell(val) {
   let str = (val === null || val === undefined) ? '' : String(val).trim();
   if (/^[=+\-@\t\r]/.test(str)) {
@@ -352,7 +458,6 @@ function sanitizeCsvCell(val) {
   return str;
 }
 
-// 🌟 一鍵匯出座位資料表 (Excel 相容 UTF-8 BOM CSV)
 function exportSeatingCSV() {
   if (!seatingData || seatingData.length === 0) {
     alert("目前尚無任何桌次資料可以匯出！");
@@ -382,7 +487,6 @@ function exportSeatingCSV() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-// 🌟 一鍵匯出高畫質座位圖 (Canvas 繪製 PNG + 彈窗預覽)
 function exportSeatingChartImage() {
   if (!seatingData || seatingData.length === 0) {
     alert("目前尚無任何桌次資料可以繪製座位圖！");
@@ -405,7 +509,7 @@ function exportSeatingChartImage() {
     return 56 + rowsCount * 32 + 20;
   }
 
-  let currentY = 185; // 標題區 + 舞台區高度
+  let currentY = 185;
   const mainRowHeight = mainTables.length > 0 ? Math.max(...mainTables.map(calcCardHeight)) : 0;
   if (mainTables.length > 0) {
     currentY += mainRowHeight + rowGap + 12;
@@ -420,18 +524,16 @@ function exportSeatingChartImage() {
   }
 
   const canvasHeight = currentY + padding;
-  const scale = 2; // 2x 高解析度輸出
+  const scale = 2;
   const canvas = document.createElement('canvas');
   canvas.width = canvasWidth * scale;
   canvas.height = canvasHeight * scale;
   const ctx = canvas.getContext('2d');
   ctx.scale(scale, scale);
 
-  // 背景
   ctx.fillStyle = '#F8FAFC';
   ctx.fillRect(0, 0, canvasWidth, canvasHeight);
 
-  // 頂部標題橫幅
   ctx.fillStyle = '#1E3A8A';
   ctx.fillRect(0, 0, canvasWidth, 108);
   ctx.fillStyle = '#FFFFFF';
@@ -443,7 +545,6 @@ function exportSeatingChartImage() {
   ctx.font = 'bold 16px "Microsoft JhengHei", "PingFang TC", sans-serif';
   ctx.fillText(`總桌數：${seatingData.length} 桌　｜　已排定人數：${totalGuests} 人`, canvasWidth / 2, 84);
 
-  // 舞台區
   const stageW = Math.min(canvasWidth - padding * 2, 460);
   const stageX = (canvasWidth - stageW) / 2;
   ctx.fillStyle = '#334155';
@@ -454,14 +555,12 @@ function exportSeatingChartImage() {
 
   function drawTableCard(table, x, y, w, h) {
     const isMain = table.type === 'main';
-    // 卡片陰影與外框
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = isMain ? '#9333EA' : '#CBD5E1';
     ctx.lineWidth = isMain ? 2.5 : 1.5;
     ctx.strokeRect(x, y, w, h);
 
-    // 卡片標題列
     ctx.fillStyle = isMain ? '#6B21A8' : '#1E40AF';
     ctx.fillRect(x, y, w, 44);
     ctx.fillStyle = '#FFFFFF';
@@ -474,7 +573,6 @@ function exportSeatingChartImage() {
     ctx.fillStyle = isMain ? '#F3E8FF' : '#DBEAFE';
     ctx.fillText(`${table.seats} 人桌`, x + w - 16, y + 27);
 
-    // 繪製雙欄座位
     const colW = (w - 32) / 2;
     for (let i = 0; i < table.seats; i++) {
       const colIdx = i % 2;
@@ -482,7 +580,6 @@ function exportSeatingChartImage() {
       const sx = x + 16 + colIdx * colW;
       const sy = y + 68 + rowIdx * 32;
 
-      // 座號圓標
       ctx.fillStyle = isMain ? '#F3E8FF' : '#EFF6FF';
       ctx.beginPath();
       ctx.arc(sx + 10, sy - 5, 11, 0, Math.PI * 2);
@@ -493,7 +590,6 @@ function exportSeatingChartImage() {
       ctx.textAlign = 'center';
       ctx.fillText(String(i + 1), sx + 10, sy - 1);
 
-      // 貴賓姓名
       const gName = (table.guests && table.guests[i]) ? String(table.guests[i]).trim() : '';
       ctx.fillStyle = gName ? '#0F172A' : '#CBD5E1';
       ctx.font = gName ? 'bold 14px "Microsoft JhengHei", "PingFang TC", sans-serif' : '13px sans-serif';
@@ -504,7 +600,6 @@ function exportSeatingChartImage() {
   }
 
   let drawY = 185;
-  // 繪製主桌（置中排列）
   if (mainTables.length > 0) {
     const totalMainW = mainTables.length * cardWidth + (mainTables.length - 1) * colGap;
     let startX = (canvasWidth - totalMainW) / 2;
@@ -514,7 +609,6 @@ function exportSeatingChartImage() {
     drawY += mainRowHeight + rowGap + 12;
   }
 
-  // 繪製一般桌
   let rIdx = 0;
   for (let i = 0; i < normalTables.length; i += cols) {
     const slice = normalTables.slice(i, i + cols);
@@ -528,7 +622,6 @@ function exportSeatingChartImage() {
   const dataUrl = canvas.toDataURL('image/png');
   const safeFileTitle = (currentSeatingEventTitle || '餐會活動').replace(/[:\\/?*\[\]]/g, '_');
 
-  // 顯示預覽視窗並綁定下載
   const previewImg = document.getElementById('seatingChartPreviewImg');
   const dlLink = document.getElementById('seatingChartDownloadLink');
   if (previewImg) previewImg.src = dataUrl;
