@@ -1,4 +1,4 @@
-// 檔案：event.js (支援長時間置頂徽章與置頂狀態送出)
+// 檔案：event.js (前台自助報到 + 本人誤觸取消報到 + 唯讀席次檢索)
 
 // 🛡️ 基礎資安防護：HTML 字元跳脫，防止 XSS 攻擊
 function escapeHtml(str) {
@@ -368,6 +368,7 @@ function renderMySeatCard(boxEl, entries) {
   }
 }
 
+// 🌟 個人專屬 VIP 報到卡（含本人誤觸取消報到按鈕；協助他人報到已移至管理後台）
 function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   if (!boxEl || !evt) return;
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
@@ -391,11 +392,16 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   const timeLabel = evt.checkinTime ? evt.checkinTime.slice(-5) : '';
 
   const actionAreaHtml = isChecked
-    ? `<div class="w-full py-3.5 px-4 rounded-xl bg-[#C8A96E]/20 border border-[#DFC38C]/50 text-[#F3E1B8] font-bold text-sm flex items-center justify-center gap-2 tracking-wider">
-         <svg class="w-4 h-4 text-[#DFC38C]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-         <span>已完成報到${timeLabel ? `（${escapeHtml(timeLabel)}）` : ''}</span>
+    ? `<div class="space-y-2.5">
+         <div class="w-full py-3.5 px-4 rounded-xl bg-[#C8A96E]/20 border border-[#DFC38C]/50 text-[#F3E1B8] font-bold text-sm flex items-center justify-center gap-2 tracking-wider">
+           <svg class="w-4 h-4 text-[#DFC38C]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+           <span>已完成報到${timeLabel ? `（${escapeHtml(timeLabel)}）` : ''}</span>
+         </div>
+         <button type="button" onclick="undoSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', this)" class="w-full text-center text-[11px] text-white/60 hover:text-[#DFC38C] underline py-1 transition">
+           誤觸報到？點此取消並還原狀態
+         </button>
        </div>`
-    : `<button type="button" id="vipSelfCheckinBtn" onclick="submitCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', '${escapeHtml(seatInfo ? seatInfo.tableName : '')}', '${seatInfo ? seatInfo.seatNum : ''}', true, this)" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-sm tracking-[0.14em] shadow-lg hover:brightness-105 active:scale-[0.98] transition flex items-center justify-center gap-2">
+    : `<button type="button" id="vipSelfCheckinBtn" onclick="submitSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', '${escapeHtml(seatInfo ? seatInfo.tableName : '')}', '${seatInfo ? seatInfo.seatNum : ''}', this)" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-sm tracking-[0.14em] shadow-lg hover:brightness-105 active:scale-[0.98] transition flex items-center justify-center gap-2">
          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
          <span>立即完成報到</span>
        </button>`;
@@ -423,7 +429,8 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   boxEl.classList.remove('hidden');
 }
 
-function renderSeatSearchResults(containerEl, entries, keyword, checkinEventId = null) {
+// 🌟 前台搜尋僅供校友查詢座位（唯讀，無代報到按鈕，避免訪客誤觸）
+function renderSeatSearchResults(containerEl, entries, keyword) {
   if (!containerEl) return;
   const q = keyword ? keyword.trim().toLowerCase() : '';
   if (!q) {
@@ -436,29 +443,16 @@ function renderSeatSearchResults(containerEl, entries, keyword, checkinEventId =
     return;
   }
 
-  if (checkinEventId) {
-    containerEl.innerHTML = matches.map(m => `
-      <div class="flex items-center justify-between gap-2 bg-white px-4 py-3 rounded-2xl border border-[#E7DFD2] shadow-sm">
-        <div class="min-w-0">
-          <div class="font-bold text-[#1B2A4A] text-sm truncate">${escapeHtml(m.name)}</div>
-          <div class="text-[11px] font-bold text-[#A8894D] mt-0.5">${escapeHtml(m.tableName)}・第 ${m.seatNum} 席</div>
-        </div>
-        <button type="button" onclick="submitCheckinAction('${escapeHtml(checkinEventId)}', '${escapeHtml(m.name)}', '${escapeHtml(m.tableName)}', '${m.seatNum}', false, this)" class="shrink-0 px-3.5 py-1.5 rounded-full bg-[#1B2A4A] text-[#F2DCAB] text-xs font-bold tracking-wider hover:bg-[#273B66] active:scale-95 transition">
-          報到
-        </button>
-      </div>
-    `).join('');
-  } else {
-    containerEl.innerHTML = matches.map(m => `
-      <div class="flex items-center justify-between bg-white px-3.5 py-2.5 rounded-xl border border-[#E6DDD0]">
-        <span class="font-bold text-[#1B2A4A] text-sm">${escapeHtml(m.name)}</span>
-        <span class="bg-[#1B2A4A] text-[#F2DCAB] text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">${escapeHtml(m.tableName)}・第 ${m.seatNum} 席</span>
-      </div>
-    `).join('');
-  }
+  containerEl.innerHTML = matches.map(m => `
+    <div class="flex items-center justify-between gap-2 bg-white px-4 py-3 rounded-2xl border border-[#E7DFD2] shadow-sm">
+      <span class="font-bold text-[#1B2A4A] text-sm truncate">${escapeHtml(m.name)}</span>
+      <span class="shrink-0 bg-[#1B2A4A] text-[#F2DCAB] text-xs font-bold px-3 py-1 rounded-full whitespace-nowrap">${escapeHtml(m.tableName)}・第 ${m.seatNum} 席</span>
+    </div>
+  `).join('');
 }
 
-async function submitCheckinAction(eventId, guestName, tableName, seatNum, isSelf, btnEl) {
+// 🌟 執行本人自助報到
+async function submitSelfCheckinAction(eventId, guestName, tableName, seatNum, btnEl) {
   if (!eventId) return;
   const origHtml = btnEl ? btnEl.innerHTML : '';
   if (btnEl) {
@@ -474,26 +468,22 @@ async function submitCheckinAction(eventId, guestName, tableName, seatNum, isSel
       body: JSON.stringify({
         action: 'submitCheckin',
         eventId: eventId,
+        callerId: currentUserLineId,
         lineUserId: currentUserLineId,
         guestName: guestName,
         tableName: tableName,
         seatNum: seatNum,
-        isSelf: isSelf
+        isSelf: true
       })
     });
     const result = await response.json();
     if (result.status === 'success') {
-      if (isSelf) {
-        const evt = (window.allEvents || []).find(e => e.id === eventId);
-        if (evt) {
-          evt.userCheckedIn = true;
-          evt.checkinTime = result.checkinTime || '';
-          const hasSeating = String(evt.type || '').includes('聚餐') || checkinSeatingEntries.length > 0;
-          renderCheckinVipCard(document.getElementById('checkinMySeatBox'), evt, checkinSeatingEntries, hasSeating);
-        }
-      } else if (btnEl) {
-        btnEl.className = "shrink-0 px-3.5 py-1.5 rounded-full bg-[#E8F5EE] text-[#1D6F42] border border-[#B7DFC8] text-xs font-bold tracking-wider";
-        btnEl.innerText = `✓ 已報到`;
+      const evt = (window.allEvents || []).find(e => e.id === eventId);
+      if (evt) {
+        evt.userCheckedIn = true;
+        evt.checkinTime = result.checkinTime || '';
+        const hasSeating = String(evt.type || '').includes('聚餐') || checkinSeatingEntries.length > 0;
+        renderCheckinVipCard(document.getElementById('checkinMySeatBox'), evt, checkinSeatingEntries, hasSeating);
       }
     } else {
       alert("❌ " + (result.message || "報到失敗"));
@@ -502,6 +492,47 @@ async function submitCheckinAction(eventId, guestName, tableName, seatNum, isSel
   } catch (e) {
     alert("❌ 連線異常，請稍後再試");
     if (btnEl) { btnEl.disabled = false; btnEl.innerHTML = origHtml; }
+  }
+}
+
+// 🌟 本人誤觸取消報到
+async function undoSelfCheckinAction(eventId, guestName, btnEl) {
+  if (!eventId) return;
+  if (!confirm(`確定要取消「${guestName}」的報到狀態並還原為未報到嗎？`)) return;
+
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.innerText = '正在還原狀態...';
+  }
+
+  try {
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'undoCheckin',
+        eventId: eventId,
+        callerId: currentUserLineId,
+        lineUserId: currentUserLineId,
+        guestName: guestName,
+        isSelf: true
+      })
+    });
+    const result = await response.json();
+    if (result.status === 'success') {
+      const evt = (window.allEvents || []).find(e => e.id === eventId);
+      if (evt) {
+        evt.userCheckedIn = false;
+        evt.checkinTime = '';
+        const hasSeating = String(evt.type || '').includes('聚餐') || checkinSeatingEntries.length > 0;
+        renderCheckinVipCard(document.getElementById('checkinMySeatBox'), evt, checkinSeatingEntries, hasSeating);
+      }
+    } else {
+      alert("❌ " + (result.message || "取消失敗"));
+    }
+  } catch (e) {
+    alert("❌ 連線異常，請稍後再試");
   }
 }
 
@@ -548,7 +579,6 @@ async function loadEvents() {
             : `<span class="bg-[#F2EFE9] text-[#8C7E6A] text-[11px] font-bold px-2.5 py-1 rounded-full">資格不符</span>`;
         }
 
-        // 🌟 置頂活動專屬徽章與金色外框強調
         const pinnedBadgeHtml = evt.isPinned
           ? `<span class="inline-flex items-center gap-0.5 bg-[#1B2A4A] text-[#F2DCAB] border border-[#C8A96E] text-[10px] font-black px-2.5 py-0.5 rounded-full tracking-wider">📌 置頂</span>`
           : '';
@@ -840,7 +870,7 @@ function onCheckinEventChange() {
 
   if (hasSeating) {
     if (inputEl && inputEl.value.trim()) {
-      renderSeatSearchResults(resultsEl, checkinSeatingEntries, inputEl.value, activeCheckinEventId);
+      renderSeatSearchResults(resultsEl, checkinSeatingEntries, inputEl.value);
     } else if (resultsEl) {
       resultsEl.innerHTML = checkinSeatingEntries.length === 0
         ? '<p class="text-xs text-[#9E907C] text-center py-2">本場活動尚未公布桌次名單</p>'
@@ -853,7 +883,7 @@ function onCheckinEventChange() {
 }
 
 function filterCheckinSeating(keyword) {
-  renderSeatSearchResults(document.getElementById('checkinSeatSearchResults'), checkinSeatingEntries, keyword, activeCheckinEventId);
+  renderSeatSearchResults(document.getElementById('checkinSeatSearchResults'), checkinSeatingEntries, keyword);
 }
 
 async function submitUserAction() {
