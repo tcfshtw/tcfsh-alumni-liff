@@ -1,4 +1,34 @@
-// 檔案：main.js (加入載入防呆、15秒連線超時保護與分頁高亮切換)
+// 檔案：main.js (加入全域 LINE ID Token 安全攔截器、載入防呆、15秒連線超時保護與分頁高亮切換)
+
+// 🛡️ 全域 GAS API 安全攔截器：自動為全站所有對 GAS_API_URL 的 JSON 請求附加 LINE ID Token 與 callerId
+(function setupGasAuthFetchInterceptor() {
+  if (window.__gasAuthFetchWrapped || typeof window.fetch !== 'function') return;
+  window.__gasAuthFetchWrapped = true;
+
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = function (resource, init) {
+    try {
+      const targetUrl = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
+      if (typeof GAS_API_URL !== 'undefined' && targetUrl === GAS_API_URL && init && typeof init.body === 'string') {
+        const payload = JSON.parse(init.body);
+        if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+          if (typeof liff !== 'undefined' && typeof liff.isLoggedIn === 'function' && liff.isLoggedIn() && typeof liff.getIDToken === 'function') {
+            const idToken = liff.getIDToken();
+            if (idToken) payload.idToken = idToken;
+          }
+          if (!payload.callerId && typeof currentUserLineId !== 'undefined' && currentUserLineId) {
+            payload.callerId = currentUserLineId;
+          }
+          const nextInit = Object.assign({}, init, { body: JSON.stringify(payload) });
+          return originalFetch(resource, nextInit);
+        }
+      }
+    } catch (e) {
+      // 非 JSON 請求或攔截異常時維持原樣送出，避免影響正常連線
+    }
+    return originalFetch(resource, init);
+  };
+})();
 
 window.__appInitialized = false;
 
