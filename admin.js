@@ -1,14 +1,19 @@
 // 檔案：admin.js (核心管理模組：管理員綁定、會員查詢含畢業年份對照、活動列表/置頂/編輯/刪除與問卷統計)
 
+// 🌟 純字串轉換為 datetime-local 所需格式 (YYYY-MM-DDTHH:mm)，完全不做任何時區運算
 function formatDateForInput(rawVal) {
   if (!rawVal) return '';
   const str = String(rawVal).trim();
-  if (str.endsWith('Z') || /[+-]\d{2}:\d{2}$/.test(str)) {
-    const d = new Date(str);
-    if (!isNaN(d.getTime())) {
-      const pad = n => String(n).padStart(2, '0');
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (!str) return '';
+
+  const pad = n => String(n).padStart(2, '0');
+  const m = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/);
+  if (m) {
+    const datePart = `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
+    if (m[4] !== undefined && m[5] !== undefined) {
+      return `${datePart}T${pad(m[4])}:${m[5]}`;
     }
+    return `${datePart}T00:00`;
   }
   return str.replace(/\//g, '-').replace(' ', 'T').slice(0, 16);
 }
