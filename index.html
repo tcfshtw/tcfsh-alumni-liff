@@ -421,16 +421,19 @@
     (function() {
       var bust = Date.now();
       var scripts = [
-        'config.js',
-        'auth_guard.js',
-        'member.js',
-        'admin.js',
-        'admin_checkin.js',
-        'admin_seating.js',
-        'admin_import.js',
-        'admin_survey_ui.js',
-        'event.js',
-        'main.js'
+        'js/core/config.js',
+        'js/core/auth_guard.js',
+        'js/member/member.js',
+        'js/event/event.js',
+        'js/event/event_checkin.js',
+        'js/event/event_detail.js',
+        'js/admin/admin.js',
+        'js/admin/admin_checkin.js',
+        'js/admin/admin_seating.js',
+        'js/admin/admin_seating_ui.js',
+        'js/admin/admin_import.js',
+        'js/admin/admin_survey_ui.js',
+        'js/core/main.js'
       ];
       scripts.forEach(function(src) {
         var el = document.createElement('script');
