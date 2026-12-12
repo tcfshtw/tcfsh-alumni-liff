@@ -416,7 +416,7 @@
     </button>
   </nav>
 
-  <!-- 🌟 依序載入所有模組（含缺檔即時提示，避免無限轉圈） -->
+  <!-- 🌟 依序載入所有模組 -->
   <script>
     (function() {
       var bust = Date.now();
@@ -440,9 +440,10 @@
         el.src = src + '?v=' + bust;
         el.async = false;
         el.onerror = function() {
+          console.error('[AssetLoadError]', src);
           var statusEl = document.getElementById('statusMsg');
           if (statusEl) {
-            statusEl.textContent = '❌ 檔案載入失敗：' + src + '（請確認 GitHub 是否已上傳此檔）';
+            statusEl.textContent = '系統載入異常，請稍後重新整理頁面';
           }
         };
         document.body.appendChild(el);
