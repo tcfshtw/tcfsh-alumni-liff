@@ -1,4 +1,4 @@
-// 檔案：admin.js (核心管理模組：管理員綁定、會員查詢、活動列表/置頂/編輯/刪除與問卷統計)
+// 檔案：admin.js (核心管理模組：管理員綁定、會員查詢含畢業年份對照、活動列表/置頂/編輯/刪除與問卷統計)
 
 function formatDateForInput(rawVal) {
   if (!rawVal) return '';
@@ -18,6 +18,50 @@ function escapeJsAttr(str) {
   if (str === null || str === undefined) return '';
   return escapeHtml(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 }
+
+// 🌟 自動為後台「依屆次查詢」下拉選單補上畢業年份（與會員申請頁格式完全一致，且保留原始 value）
+let isSyncingSearchCohortLabels = false;
+function syncSearchCohortLabels() {
+  if (isSyncingSearchCohortLabels) return;
+  const searchSelect = document.getElementById('searchCohort');
+  if (!searchSelect || searchSelect.options.length === 0) return;
+
+  isSyncingSearchCohortLabels = true;
+  try {
+    const userSelect = document.getElementById('userCohort');
+    const labelMap = {};
+    if (userSelect && userSelect.options.length > 0) {
+      Array.from(userSelect.options).forEach(opt => {
+        if (opt.value) labelMap[opt.value] = opt.textContent;
+      });
+    }
+
+    Array.from(searchSelect.options).forEach(opt => {
+      const val = String(opt.value || '').trim();
+      if (!val) return;
+      if (labelMap[val]) {
+        opt.textContent = labelMap[val];
+      } else if (val === '**') {
+        opt.textContent = '非校友 / 貴賓 (**)';
+      } else if (/^\d+$/.test(val)) {
+        const n = parseInt(val, 10);
+        opt.textContent = `第 ${n} 屆 (民國 ${n + 28} 年 / ${n + 1939} 畢業)`;
+      }
+    });
+  } finally {
+    isSyncingSearchCohortLabels = false;
+  }
+}
+
+(function initSearchCohortObserver() {
+  const searchSelect = document.getElementById('searchCohort');
+  if (searchSelect && typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver(() => syncSearchCohortLabels());
+    observer.observe(searchSelect, { childList: true });
+  }
+  syncSearchCohortLabels();
+  window.addEventListener('load', syncSearchCohortLabels);
+})();
 
 async function claimAdmin() {
   if(!confirm("確定綁定為首位系統管理員嗎？\n(請確認上方基本資料已經儲存完畢)")) return;
@@ -114,6 +158,7 @@ window.adminEvents = [];
 window.editingEventId = null;
 
 async function loadAdminEvents() {
+  syncSearchCohortLabels();
   const container = document.getElementById('adminEventsContainer');
   container.innerHTML = '<p class="text-sm text-gray-500">載入中...</p>';
   try {
@@ -122,7 +167,6 @@ async function loadAdminEvents() {
     if (result.status === 'success') {
       window.adminEvents = result.events; 
 
-      // 🌟 同步更新「現場報到狀況與協助報到」場次選單
       if (typeof syncAdminCheckinEventSelect === 'function') {
         syncAdminCheckinEventSelect(result.events);
       }
