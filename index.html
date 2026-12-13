@@ -7,6 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <style>
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -93,10 +94,10 @@
 
   <div id="eventModal" class="fixed inset-0 bg-[#F5F2EC] z-50 hidden flex flex-col overflow-hidden">
     <div class="bg-white/95 backdrop-blur-md shadow-sm border-b border-[#E6DDD0] px-4 py-3 flex justify-between items-center shrink-0">
-       <button onclick="closeEventModal()" class="text-[#1B2A4A] font-bold px-2 py-1 flex items-center gap-1 text-sm hover:text-[#A8894D] transition">
-         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7"></path></svg> 返回
-       </button>
-       <span id="modalTarget" class="bg-[#1B2A4A] text-[#F2DCAB] text-[11px] font-bold px-3 py-1 rounded-full tracking-wide">限定身分</span>
+      <button onclick="closeEventModal()" class="text-[#1B2A4A] font-bold px-2 py-1 flex items-center gap-1 text-sm hover:text-[#A8894D] transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M15 19l-7-7 7-7"></path></svg> 返回
+      </button>
+      <span id="modalTarget" class="bg-[#1B2A4A] text-[#F2DCAB] text-[11px] font-bold px-3 py-1 rounded-full tracking-wide">限定身分</span>
     </div>
     <div class="flex-1 overflow-y-auto p-0 pb-32">
       <div id="modalImageContainer" class="w-full flex overflow-x-auto snap-x hidden bg-[#151E32] shrink-0 p-3 gap-3"></div>
@@ -107,6 +108,7 @@
           <p class="flex items-center gap-2.5"><span class="text-[#A8894D]">📍</span> <span>地點：<span id="modalLocation" class="font-bold text-[#1B2A4A]"></span></span></p>
           <p class="flex items-center gap-2.5"><span class="text-[#A8894D]">👥</span> <span>限定屆數：<span id="modalCohorts" class="font-bold text-[#1B2A4A]"></span></span></p>
           <p class="flex items-center gap-2 text-[#9F3A38] font-bold bg-[#FDF4F4] border border-[#F5DCDC] px-3.5 py-2.5 rounded-xl text-xs">⏳ <span id="modalDeadlineLabel">截止日期：</span><span id="modalDeadline"></span></p>
+          <p id="modalCapacityInfo" class="hidden flex items-center gap-2 font-bold px-3.5 py-2.5 rounded-xl text-xs"></p>
         </div>
         <div id="modalContent" class="text-[#3D485E] text-sm whitespace-pre-wrap leading-relaxed"></div>
       </div>
@@ -120,7 +122,7 @@
           <div id="modalSeatSearchResults" class="mt-2 space-y-2 max-h-56 overflow-y-auto"></div>
         </div>
       </div>
-      
+
       <div id="eventExtraInputs" class="mb-4 mx-4 space-y-4 bg-white p-5 rounded-[22px] border border-[#E6DDD0] shadow-sm">
         <div><label class="block text-xs font-bold text-[#8C7E6A] tracking-wider mb-2">參加人數</label><input type="number" id="evAttendeeCount" min="1" value="1" class="w-full border border-[#DFD5C5] bg-[#FAF8F5] p-3 rounded-xl outline-none focus:bg-white focus:border-[#B89758] transition font-bold text-lg text-center text-[#1B2A4A]"></div>
         <div><label class="block text-xs font-bold text-[#8C7E6A] tracking-wider mb-2">匯款帳號末 5 碼 <span class="text-[11px] text-[#B4A898] font-normal">(若需繳費)</span></label><input type="text" id="evPaymentDigits" maxlength="5" placeholder="無則免填" class="w-full border border-[#DFD5C5] bg-[#FAF8F5] p-3 rounded-xl outline-none focus:bg-white focus:border-[#B89758] transition font-mono text-center tracking-widest text-lg text-[#1B2A4A]"></div>
@@ -158,7 +160,7 @@
           <div class="flex justify-between items-center pt-0.5"><span class="text-white/60 text-xs font-bold tracking-wider whitespace-nowrap">聯絡地址</span><span id="cardAddress" class="text-right w-2/3 truncate font-bold text-white/90 text-xs">未提供</span></div>
         </div>
       </div>
-      
+
       <div class="bg-[#FAF8F5] p-6 rounded-[26px] shadow-[0_10px_30px_-14px_rgba(27,42,74,0.12)] border border-[#E6DDD0]">
         <p class="text-[10px] font-bold tracking-[0.22em] text-[#A8894D] uppercase mb-0.5">BASIC PROFILE</p>
         <h3 class="text-lg font-black text-[#1B2A4A] mb-5">更新基本資料</h3>
@@ -188,7 +190,7 @@
           <button type="button" onclick="saveDetailProfile()" id="saveDetailBtn" class="w-full bg-gradient-to-r from-[#C8A662] to-[#B08D47] text-white font-black py-3.5 rounded-2xl shadow-md hover:brightness-105 transition active:scale-[0.98] mt-2 text-sm tracking-[0.15em]">儲存進階資料</button>
         </div>
       </div>
-      
+
       <button id="claimAdminBtn" onclick="claimAdmin()" class="hidden w-full bg-[#C8A662] text-white font-black py-4 rounded-2xl shadow-md text-sm tracking-widest">成為首位系統管理員</button>
       <button id="adminEntryBtn" onclick="promptAdminModal()" class="hidden w-full bg-[#1B2A4A] text-[#DFC38C] border border-[#C8A96E]/50 font-black py-4 rounded-2xl shadow-md hover:bg-[#253860] transition active:scale-[0.98] text-sm tracking-[0.16em]">進入系統管理後台</button>
     </div>
@@ -261,7 +263,11 @@
             </select>
           </div>
           <div id="cohortInputDiv" class="hidden"><label class="block text-[11px] font-bold text-[#8C7E6A] mb-1 ml-1">輸入屆數 (例: 70-75)</label><input type="text" id="evCohort" class="w-full border border-[#DFD5C5] bg-white p-3 rounded-xl outline-none focus:border-[#B89758] transition font-bold text-sm text-[#1B2A4A]"></div>
-          
+          <div>
+            <label class="block text-[11px] font-bold text-[#8C7E6A] mb-1 ml-1">名額上限 <span class="font-normal text-[#B4A898]">(選填，留空或 0 為不限人數，額滿自動開啟候補)</span></label>
+            <input type="number" id="evMaxCapacity" min="0" placeholder="不限人數" class="w-full border border-[#DFD5C5] bg-white p-3 rounded-xl outline-none focus:border-[#B89758] transition font-bold text-sm text-[#1B2A4A]">
+          </div>
+
           <label class="flex items-center justify-between bg-white border border-[#E6DDD0] p-3.5 rounded-2xl cursor-pointer hover:border-[#C8A96E] transition">
             <div>
               <div class="text-xs font-black text-[#1B2A4A]">📌 設為長時間置頂活動</div>
@@ -392,6 +398,9 @@
       <button onclick="addTable('main', 15)" class="shrink-0 whitespace-nowrap bg-white border border-[#C8A96E] text-[#1B2A4A] px-3 py-2 rounded-xl text-xs font-bold shadow-sm">+ 主桌(15人)</button>
       <button onclick="addTable('main', 16)" class="shrink-0 whitespace-nowrap bg-white border border-[#C8A96E] text-[#1B2A4A] px-3 py-2 rounded-xl text-xs font-bold shadow-sm">+ 主桌(16人)</button>
       <button onclick="addTable('normal', 10)" class="shrink-0 whitespace-nowrap bg-white border border-[#DFD5C5] text-[#5A657A] px-3 py-2 rounded-xl text-xs font-bold shadow-sm">+ 一般桌(10人)</button>
+      <button id="unassignedRegistrantsBtn" onclick="toggleUnassignedPanel()" class="shrink-0 whitespace-nowrap bg-amber-100 border border-amber-300 text-amber-900 px-3 py-2 rounded-xl text-xs font-bold shadow-sm">⚠️ 未排桌</button>
+      <button onclick="openSeatingStandaloneSheet()" class="shrink-0 whitespace-nowrap bg-white border border-emerald-600 text-emerald-800 px-3 py-2 rounded-xl text-xs font-bold shadow-sm">📊 開啟試算表</button>
+      <button onclick="importSeatingFromSheet()" class="shrink-0 whitespace-nowrap bg-white border border-sky-600 text-sky-800 px-3 py-2 rounded-xl text-xs font-bold shadow-sm">📥 試算表匯回</button>
       <button onclick="exportSeatingCSV()" class="shrink-0 whitespace-nowrap bg-emerald-700 text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:bg-emerald-800">匯出名單(CSV)</button>
       <button onclick="exportSeatingChartImage()" class="shrink-0 whitespace-nowrap bg-[#A8894D] text-white px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:bg-[#8F733E]">匯出座位圖</button>
       <button onclick="window.print()" class="shrink-0 whitespace-nowrap bg-[#1B2A4A] text-white px-3 py-2 rounded-xl text-xs font-bold">列印</button>
@@ -416,7 +425,6 @@
     </button>
   </nav>
 
-  <!-- 🌟 依序載入所有模組 -->
   <script>
     (function() {
       var bust = Date.now();
@@ -431,6 +439,7 @@
         'js/admin/admin_checkin.js',
         'js/admin/admin_seating.js',
         'js/admin/admin_seating_ui.js',
+        'js/admin/admin_qr.js',
         'js/admin/admin_import.js',
         'js/admin/admin_survey_ui.js',
         'js/core/main.js'
