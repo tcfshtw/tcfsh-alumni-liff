@@ -1,52 +1,60 @@
-// 檔案：main.js (加入全域 LINE ID Token 安全攔截器、載入防呆、15秒連線超時保護與分頁高亮切換)
+// 檔案：js/core/main.js
+// 說明：全域 LINE ID Token 攔截器、LIFF 初始化、掃碼直達參數解析與分頁切換
 
-// 🛡️ 全域 GAS API 安全攔截器：自動為全站所有對 GAS_API_URL 的 JSON 請求附加 LINE ID Token 與 callerId
-(function setupGasAuthFetchInterceptor() {
-  if (window.__gasAuthFetchWrapped || typeof window.fetch !== 'function') return;
-  window.__gasAuthFetchWrapped = true;
+window.__appInitialized = false;
+window.__initialCheckinEventId = '';
 
-  const originalFetch = window.fetch.bind(window);
-  window.fetch = function (resource, init) {
+(function installGasAuthFetchInterceptor() {
+  if (window.__gasFetchInterceptorInstalled) return;
+  window.__gasFetchInterceptorInstalled = true;
+  const nativeFetch = window.fetch.bind(window);
+
+  window.fetch = function(input, init) {
     try {
-      const targetUrl = typeof resource === 'string' ? resource : (resource && resource.url ? resource.url : '');
-      if (typeof GAS_API_URL !== 'undefined' && targetUrl === GAS_API_URL && init && typeof init.body === 'string') {
-        const payload = JSON.parse(init.body);
-        if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
-          if (typeof liff !== 'undefined' && typeof liff.isLoggedIn === 'function' && liff.isLoggedIn() && typeof liff.getIDToken === 'function') {
-            const idToken = liff.getIDToken();
-            if (idToken) payload.idToken = idToken;
+      const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      if (typeof GAS_API_URL !== 'undefined' && url === GAS_API_URL && init && typeof init.body === 'string') {
+        const parsed = JSON.parse(init.body);
+        if (parsed && typeof parsed === 'object') {
+          if (typeof liff !== 'undefined' && typeof liff.getIDToken === 'function') {
+            const token = liff.getIDToken();
+            if (token && !parsed.idToken) parsed.idToken = token;
           }
-          if (!payload.callerId && typeof currentUserLineId !== 'undefined' && currentUserLineId) {
-            payload.callerId = currentUserLineId;
+          if (typeof currentUserLineId !== 'undefined' && currentUserLineId && !parsed.callerId) {
+            parsed.callerId = currentUserLineId;
           }
-          const nextInit = Object.assign({}, init, { body: JSON.stringify(payload) });
-          return originalFetch(resource, nextInit);
+          init = Object.assign({}, init, { body: JSON.stringify(parsed) });
         }
       }
     } catch (e) {
-      // 非 JSON 請求或攔截異常時維持原樣送出，避免影響正常連線
+      console.error('[AuthInterceptor]', e);
     }
-    return originalFetch(resource, init);
+    return nativeFetch(input, init);
   };
 })();
 
-window.__appInitialized = false;
-
-function getInitialTab() {
+function getInitialUrlParam(paramName) {
   const urlParams = new URLSearchParams(window.location.search);
-  let tabParam = urlParams.get('tab');
-
-  if (!tabParam && urlParams.get('liff.state')) {
+  let val = urlParams.get(paramName);
+  if (!val && urlParams.get('liff.state')) {
     const liffState = urlParams.get('liff.state');
     const stateQuery = liffState.includes('?') ? liffState.split('?')[1] : liffState;
     const stateParams = new URLSearchParams(stateQuery);
-    tabParam = stateParams.get('tab');
+    val = stateParams.get(paramName);
   }
+  return val ? val.trim() : '';
+}
 
+function getInitialTab() {
+  const tabParam = getInitialUrlParam('tab');
+  const eventIdParam = getInitialUrlParam('eventId');
+  if (eventIdParam) {
+    window.__initialCheckinEventId = eventIdParam;
+  }
   const allowedTabs = ['profile', 'checkin', 'events'];
   if (tabParam && allowedTabs.includes(tabParam)) {
     return tabParam;
   }
+  if (eventIdParam) return 'checkin';
   return 'profile';
 }
 
@@ -76,7 +84,7 @@ async function initializeApp() {
       generateCohortOptions();
     }
     if (typeof liff === 'undefined' || typeof MY_LIFF_ID === 'undefined') {
-      showLoadingErrorWithRetry('系統設定檔尚未載入完成，請點擊下方按鈕重試');
+      showLoadingErrorWithRetry('系統載入異常，請點擊下方按鈕重試');
       return;
     }
 
@@ -88,7 +96,8 @@ async function initializeApp() {
       liff.login();
     }
   } catch (err) {
-    showLoadingErrorWithRetry('初始化失敗：' + (err && err.message ? err.message : '請檢查網路連線'));
+    console.error('[InitError]', err);
+    showLoadingErrorWithRetry('系統連線異常，請檢查網路後重試');
   }
 }
 
@@ -126,15 +135,15 @@ async function checkUserData(lineId) {
 
   } catch (err) {
     clearTimeout(timeoutId);
+    console.error('[CheckUserError]', err);
     document.getElementById('loadingView').classList.add('hidden'); 
-    switchTab('profile'); 
+    switchTab(getInitialTab()); 
     
     if (typeof applyAdminGuardStatus === 'function') {
       applyAdminGuardStatus(null, lineId);
     }
     
-    const reason = err && err.name === 'AbortError' ? '連線逾時（超過 15 秒）' : (err.message || '網路異常');
-    alert(`資料連線異常 (${reason})。\n\n💡 提示：若您是系統管理員，可點擊下方後台按鈕，或連續點擊左上角 Logo 5 次強制開啟管理員通道。`);
+    alert('目前網路連線較慢或系統忙碌中，請稍後再試。\n\n💡 提示：若您是系統管理員，可點擊下方後台按鈕，或連續點擊左上角 Logo 5 次開啟管理員通道。');
   }
 }
 
@@ -163,5 +172,4 @@ function toggleAdvanced() {
   else { advBox.classList.add('hidden'); icon.innerText = '▼'; }
 }
 
-// 由於動態腳本依序載入，main.js 執行時前置模組皆已就緒，直接啟動初始化
 initializeApp();
