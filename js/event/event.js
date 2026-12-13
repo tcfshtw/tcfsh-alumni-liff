@@ -1,7 +1,6 @@
-// 檔案：event.js (共用跳脫工具、圖片 1080p 壓縮上傳與後台活動建立／編輯送出模組)
-// 備註：原報到與活動總覽／詳情彈窗已依 500 行原則拆分至 event_checkin.js 與 event_detail.js
+// 檔案：js/event/event.js
+// 說明：共用 HTML 跳脫工具、圖片壓縮上傳與建立／編輯活動送出
 
-// 🛡️ 基礎資安防護：HTML 字元跳脫，防止 XSS 攻擊
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str)
@@ -116,7 +115,7 @@ async function handleImagePreview(event) {
         }
         alert("❌ 主視覺圖片上傳失敗，後端回報原因：\n" + errMsg);
       }
-    } catch(e) {
+    } catch (e) {
       const el = document.getElementById(placeholderId);
       if (el) {
         el.innerHTML = `
@@ -182,7 +181,6 @@ async function handleVotingImageUpload(inputEl, optId) {
     });
 
     const filename = `${getSafeFilenamePrefix()}_Q${orderNum}.jpg`;
-    
     const payload = { action: 'uploadImage', base64: baseData.base64, mime: baseData.mime, filename: filename };
     const response = await fetch(GAS_API_URL, { 
       method: 'POST', 
@@ -206,7 +204,7 @@ async function handleVotingImageUpload(inputEl, optId) {
       `;
       alert("❌ 題目圖片上傳失敗，後端回報原因：\n" + errMsg);
     }
-  } catch(e) {
+  } catch (e) {
     previewEl.innerHTML = `
       <span class="bg-red-500 text-white px-2 py-0.5 rounded text-[10px] font-bold absolute top-1 left-1">❌ 網路異常</span>
       <button type="button" class="absolute -top-2 -right-2 bg-red-600 text-white rounded-full w-6 h-6 flex items-center justify-center font-bold shadow-md hover:bg-red-700 z-10" onclick="event.stopPropagation(); document.getElementById('preview_${optId}').classList.remove('relative'); document.getElementById('preview_${optId}').classList.add('hidden'); document.querySelector('#${optId} .vote-opt-img-url').value = '';">&times;</button>
@@ -229,6 +227,8 @@ async function submitCreateEvent() {
   const type = document.getElementById('evType').value;
   const deadline = document.getElementById('evDeadline').value;
   const isPinned = document.getElementById('evPinned') ? document.getElementById('evPinned').checked : false;
+  const maxCapacityEl = document.getElementById('evMaxCapacity');
+  const maxCapacity = maxCapacityEl ? (parseInt(maxCapacityEl.value, 10) || 0) : 0;
 
   if (!title || !date) { alert("請填寫主標題與日期！"); return; }
   
@@ -238,8 +238,7 @@ async function submitCreateEvent() {
   let votingOptionsData = [];
   if (String(type).includes('問卷') || String(type).includes('投票')) {
     const optDivs = document.getElementById('votingOptionsContainer').querySelectorAll('.question-block');
-    
-    for(let div of optDivs) {
+    for (let div of optDivs) {
       let vTitle = div.querySelector('.vote-opt-title').value;
       let vDesc = div.querySelector('.vote-opt-desc').value;
       let imgUrl = div.querySelector('.vote-opt-img-url').value; 
@@ -256,7 +255,7 @@ async function submitCreateEvent() {
         });
       }
 
-      if(vTitle) {
+      if (vTitle) {
         votingOptionsData.push({ title: vTitle, desc: vDesc, imgUrl: imgUrl, qType: qType, answers: answers });
       }
     }
@@ -270,7 +269,7 @@ async function submitCreateEvent() {
     action: actionName, title: title, type: type, date: date, deadline: deadline, location: document.getElementById('evLoc').value,
     targetRoles: targetRole, targetCohorts: targetRole === '限定屆數' ? (document.getElementById('evCohort').value || "全部") : "不適用",
     content: document.getElementById('evContent').value, images: selectedImages, votingOptions: votingOptionsData,
-    isPinned: isPinned
+    isPinned: isPinned, maxCapacity: maxCapacity
   };
   
   if (isEditing) payload.eventId = window.editingEventId;
@@ -298,5 +297,5 @@ async function submitCreateEvent() {
       loadAdminEvents(); 
       loadEvents();
     } else alert("❌ 失敗：" + result.message);
-  } catch (err) { alert("❌ 連線錯誤"); } finally { btn.disabled = false; if(!window.editingEventId) btn.innerText = "極速建立活動"; else btn.innerText = "💾 儲存修改"; }
+  } catch (err) { alert("❌ 連線錯誤"); } finally { btn.disabled = false; if (!window.editingEventId) btn.innerText = "極速建立活動"; else btn.innerText = "💾 儲存修改"; }
 }
