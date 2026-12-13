@@ -1,5 +1,5 @@
-// 檔案：js/event/event_checkin.js (席次解析、個人 VIP 報到卡、本人自助報到／取消報到與活動報到分頁)
-// 備註：自 event.js 依 500 行原則拆分獨立，相依 js/event/event.js 之 escapeHtml 工具
+// 檔案：js/event/event_checkin.js
+// 說明：席次解析、VIP 報到卡、未建檔貴賓引導卡、本人自助報到／取消報到與掃碼直達場次
 
 function extractSeatingEntries(extraData) {
   let entries = [];
@@ -21,7 +21,7 @@ function extractSeatingEntries(extraData) {
         });
       }
     });
-  } catch(e) {}
+  } catch (e) {}
   return entries;
 }
 
@@ -53,14 +53,32 @@ function renderMySeatCard(boxEl, entries) {
   }
 }
 
-// 🌟 個人專屬 VIP 報到卡（含本人誤觸取消報到按鈕；協助他人報到已移至管理後台）
 function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   if (!boxEl || !evt) return;
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
   const myRole = window.currentUserProfile && window.currentUserProfile.role ? String(window.currentUserProfile.role).trim() : '校友貴賓';
+
+  // 🌟 尚未建立官方 LINE 會員資料的貴賓：引導查詢桌次並由櫃台協助報到，同時邀請建檔
   if (!myName) {
-    boxEl.classList.add('hidden');
-    boxEl.innerHTML = '';
+    boxEl.innerHTML = `
+      <div class="rounded-2xl bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#15213B] p-5 text-white shadow-md border border-[#C8A96E]/40 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-[10px] font-bold tracking-[0.22em] text-[#DFC38C] uppercase">GUEST WELCOME</span>
+          <span class="text-[11px] font-bold text-[#F2DCAB] bg-white/10 border border-[#DFC38C]/30 px-2.5 py-0.5 rounded-full">貴賓報到指引</span>
+        </div>
+        <p class="text-sm font-bold leading-relaxed text-white/95">
+          歡迎蒞臨「${escapeHtml(evt.title || '本場活動')}」！您尚未於本系統建立校友資料：
+        </p>
+        <div class="bg-white/10 rounded-xl p-3 text-xs text-white/90 space-y-1.5 leading-relaxed">
+          <p>① ${hasSeating ? '請直接在下方「席次快速檢索」輸入姓名查詢您的桌次，並由現場櫃台工作人員協助完成報到。' : '請直接至現場報到櫃台，由工作人員為您協助完成報到。'}</p>
+          <p>② 歡迎點選下方按鈕建立校友資料，完成後即可一鍵自助報到！</p>
+        </div>
+        <button type="button" onclick="switchTab('profile')" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] to-[#C8A662] text-[#1B2A4A] font-black text-xs tracking-[0.14em] shadow hover:brightness-105 active:scale-[0.98] transition">
+          前往建立校友資料（會員首頁）
+        </button>
+      </div>
+    `;
+    boxEl.classList.remove('hidden');
     return;
   }
 
@@ -88,7 +106,7 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
        </div>`
     : `<button type="button" id="vipSelfCheckinBtn" onclick="submitSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', '${escapeHtml(seatInfo ? seatInfo.tableName : '')}', '${seatInfo ? seatInfo.seatNum : ''}', this)" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-sm tracking-[0.14em] shadow-lg hover:brightness-105 active:scale-[0.98] transition flex items-center justify-center gap-2">
          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-         <span>立即完成報到</span>
+         <span>立即確認報到</span>
        </button>`;
 
   boxEl.innerHTML = `
@@ -114,7 +132,6 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   boxEl.classList.remove('hidden');
 }
 
-// 🌟 前台搜尋僅供校友查詢座位（唯讀，無代報到按鈕，避免訪客誤觸）
 function renderSeatSearchResults(containerEl, entries, keyword) {
   if (!containerEl) return;
   const q = keyword ? keyword.trim().toLowerCase() : '';
@@ -136,7 +153,6 @@ function renderSeatSearchResults(containerEl, entries, keyword) {
   `).join('');
 }
 
-// 🌟 執行本人自助報到
 async function submitSelfCheckinAction(eventId, guestName, tableName, seatNum, btnEl) {
   if (!eventId) return;
   const origHtml = btnEl ? btnEl.innerHTML : '';
@@ -180,7 +196,6 @@ async function submitSelfCheckinAction(eventId, guestName, tableName, seatNum, b
   }
 }
 
-// 🌟 本人誤觸取消報到
 async function undoSelfCheckinAction(eventId, guestName, btnEl) {
   if (!eventId) return;
   if (!confirm(`確定要取消「${guestName}」的報到狀態並還原為未報到嗎？`)) return;
@@ -243,7 +258,7 @@ async function initCheckinTab(forceReload = false) {
       });
       const result = await res.json();
       if (result.status === 'success') window.allEvents = result.events;
-    } catch(e) {}
+    } catch (e) {}
   }
 
   const checkinEvents = (window.allEvents || []).filter(e => {
@@ -262,6 +277,13 @@ async function initCheckinTab(forceReload = false) {
   }
 
   selectEl.innerHTML = checkinEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split(/[T\s]/)[0])})</option>`).join('');
+
+  // 🌟 若由現場 QR Code 掃碼進入，自動預選對應活動場次
+  if (window.__initialCheckinEventId && checkinEvents.some(e => e.id === window.__initialCheckinEventId)) {
+    selectEl.value = window.__initialCheckinEventId;
+    window.__initialCheckinEventId = '';
+  }
+
   if (inputEl) inputEl.value = '';
   onCheckinEventChange();
 }
