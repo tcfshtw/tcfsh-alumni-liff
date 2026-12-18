@@ -11,14 +11,15 @@ function isEventDeadlinePassed(deadlineStr) {
   return nowStr > targetStr;
 }
 
-// 🛡️ 嚴格判斷是否為「校友會成員」（理監事、顧問、幹部等；一般會員(校友)不算）
+// 🛡️ 嚴格判斷是否為「校友會成員」（理監事、校友顧問／顧問、執行長／策略長／總幹事／副總幹事／幹部等；一般會員(校友)不算）
 function isAlumniAssociationMember(role) {
   const r = String(role || '').trim();
   if (!r || r.includes('一般會員') || r === '校友' || r === '貴賓') return false;
   const validKeywords = [
     '理事長', '副理事長', '榮譽理事長', '友會理事長',
     '常務理事', '常務監事', '理事', '監事',
-    '顧問', '校長', '會長', '幹部'
+    '校友顧問', '顧問', '校長', '會長',
+    '執行長', '策略長', '總幹事', '副總幹事', '幹部'
   ];
   return validKeywords.some(k => r.includes(k));
 }
