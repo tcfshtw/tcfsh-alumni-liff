@@ -1,24 +1,23 @@
-// 檔案：js/admin/admin.js
-// 說明：管理後台核心（管理員綁定、會員查詢、活動列表／置頂／編輯／刪除／報到 QR 立牌與問卷統計）
+// 檔案：js/admin/admin.js (核心管理模組：管理員綁定、會員查詢與新職稱下拉選單、活動列表/QR立牌/名額上限/置頂/編輯/刪除與問卷統計)
 
 function formatDateForInput(rawVal) {
   if (!rawVal) return '';
   const str = String(rawVal).trim();
-  const m = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})(?:[T\s]+(\d{1,2}):(\d{2}))?/);
-  if (m) {
-    const pad = n => String(n).padStart(2, '0');
-    const datePart = `${m[1]}-${pad(m[2])}-${pad(m[3])}`;
-    const timePart = (m[4] !== undefined && m[5] !== undefined) ? `${pad(m[4])}:${m[5]}` : '00:00';
-    return `${datePart}T${timePart}`;
+  const directMatch = str.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})[T\s](\d{1,2}):(\d{1,2})/);
+  if (directMatch) {
+    const pad = v => String(v).padStart(2, '0');
+    return `${directMatch[1]}-${pad(directMatch[2])}-${pad(directMatch[3])}T${pad(directMatch[4])}:${pad(directMatch[5])}`;
   }
   return str.replace(/\//g, '-').replace(' ', 'T').slice(0, 16);
 }
 
+// 🛡️ 內聯屬性安全跳脫（避免名稱含單引號或反斜線破壞 onclick）
 function escapeJsAttr(str) {
   if (str === null || str === undefined) return '';
   return escapeHtml(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 }
 
+// 🌟 自動為後台「依屆次查詢」下拉選單補上畢業年份
 let isSyncingSearchCohortLabels = false;
 function syncSearchCohortLabels() {
   if (isSyncingSearchCohortLabels) return;
@@ -86,7 +85,8 @@ async function searchByCohortBtn() {
 
 async function executeSearch(action, params) {
   const resDiv = document.getElementById('searchResults');
-  resDiv.innerHTML = '<p class="text-sm text-gray-500 text-center">搜尋中...</p>'; resDiv.classList.remove('hidden');
+  resDiv.innerHTML = '<p class="text-sm text-gray-500 text-center">搜尋中...</p>';
+  resDiv.classList.remove('hidden');
   try {
     const payload = Object.assign({ action: action, callerId: currentUserLineId }, params);
     const response = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify(payload) });
@@ -94,10 +94,19 @@ async function executeSearch(action, params) {
     if (result.status === 'success') {
       if (result.results.length === 0) { resDiv.innerHTML = '<p class="text-sm text-red-500 text-center">找不到會員</p>'; return; }
       resDiv.innerHTML = '';
+      const allRoleList = [
+        '一般會員(校友)',
+        '理事長', '副理事長', '榮譽理事長', '友會理事長',
+        '常務監事', '常務理事', '監事', '理事',
+        '校友顧問', '顧問',
+        '校長', '會長',
+        '執行長', '策略長', '總幹事', '副總幹事', '幹部'
+      ];
       result.results.forEach(m => {
-        const normalizedRole = m.role === '名譽理事長' ? '榮譽理事長' : m.role;
-        const roleOptions = ['一般會員(校友)', '理事長', '副理事長', '榮譽理事長', '友會理事長', '常務監事', '常務理事', '監事', '理事', '顧問', '校長', '會長', '幹部', '幹部(管理員)'].map(r => `<option value="${r}" ${normalizedRole === r ? 'selected' : ''}>${r}</option>`).join('');
-        const grantBtnHtml = `<button onclick="grantAdminAction('${escapeJsAttr(m.lineUserId)}', '${escapeJsAttr(m.name)}')" class="mt-2 w-full bg-purple-100 text-purple-800 border border-purple-300 font-bold py-2 rounded text-sm">👑 授予系統管理員權限</button>`;
+        let normalizedRole = m.role === '名譽理事長' ? '榮譽理事長' : m.role;
+        if (normalizedRole === '幹部(管理員)') normalizedRole = '幹部';
+        const roleOptions = allRoleList.map(r => `<option value="${r}" ${normalizedRole === r ? 'selected' : ''}>${r}</option>`).join('');
+        const grantBtnHtml = `<button onclick="grantAdminAction('${escapeJsAttr(m.lineUserId)}', '${escapeJsAttr(m.name)}')" class="mt-2 w-full bg-purple-100 text-purple-800 border border-purple-300 font-bold py-2 rounded text-sm">👑 額外授予系統管理員權限</button>`;
         resDiv.innerHTML += `
           <div class="bg-gray-50 p-4 rounded-lg border border-gray-200">
             <div class="flex justify-between items-center mb-2">
@@ -140,7 +149,16 @@ async function updateRoleAction(targetLineId, uniqueId) {
   try {
     const response = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'updateMemberRole', callerId: currentUserLineId, targetLineId: targetLineId, newRole: newRole }) });
     const result = await response.json();
-    if (result.status === 'success') alert("✅ 更新成功！"); else alert("❌ 失敗");
+    if (result.status === 'success') {
+      const autoAdminRoles = ['執行長', '策略長', '總幹事', '副總幹事', '幹部'];
+      if (autoAdminRoles.includes(newRole)) {
+        alert(`✅ 更新成功！\n「${newRole}」已自動具備系統管理員權限。`);
+      } else {
+        alert("✅ 更新成功！");
+      }
+    } else {
+      alert("❌ 失敗");
+    }
   } catch (err) { alert("❌ 發生錯誤"); }
 }
 
@@ -153,7 +171,7 @@ async function grantAdminAction(targetLineId, name) {
   } catch (err) { alert("❌ 發生錯誤"); }
 }
 
-window.adminEvents = []; 
+window.adminEvents = [];
 window.editingEventId = null;
 
 async function loadAdminEvents() {
@@ -164,8 +182,11 @@ async function loadAdminEvents() {
     const response = await fetch(GAS_API_URL, { method: 'POST', body: JSON.stringify({ action: 'getEvents' }) });
     const result = await response.json();
     if (result.status === 'success') {
-      window.adminEvents = result.events; 
-      if (typeof syncAdminCheckinEventSelect === 'function') syncAdminCheckinEventSelect(result.events);
+      window.adminEvents = result.events;
+
+      if (typeof syncAdminCheckinEventSelect === 'function') {
+        syncAdminCheckinEventSelect(result.events);
+      }
 
       container.innerHTML = '';
       if (result.events.length === 0) container.innerHTML = '<p class="text-sm text-gray-500">目前無活動</p>';
@@ -175,15 +196,17 @@ async function loadAdminEvents() {
         const pinBadgeHtml = isPinned
           ? `<span class="inline-block bg-[#1B2A4A] text-[#F2DCAB] border border-[#C8A96E] text-[10px] font-bold px-2 py-0.5 rounded-full mr-1.5">📌 置頂中</span>`
           : '';
-        const capInfoHtml = (!isSurvey && evt.maxCapacity > 0)
-          ? `<div class="text-xs font-bold text-[#1B2A4A] mt-1">🎟️ 名額上限：${evt.registeredCount || 0} / ${evt.maxCapacity} 人${evt.waitlistCount > 0 ? `（候補 ${evt.waitlistCount} 人）` : ''}</div>`
+        const capNum = Number(evt.maxCapacity) || 0;
+        const capInfoHtml = (!isSurvey && capNum > 0)
+          ? `<div class="text-xs text-emerald-700 font-bold mt-1">🎟️ 名額上限：${capNum} 人（正取 ${Number(evt.registeredCount) || 0}｜候補 ${Number(evt.waitlistCount) || 0}）</div>`
           : '';
+
         const pinBtnHtml = `<button onclick="togglePinEventAction('${escapeJsAttr(evt.id)}', ${!isPinned})" class="flex-1 ${isPinned ? 'bg-[#1B2A4A] text-[#F2DCAB]' : 'bg-[#FAF8F5] text-[#1B2A4A] border border-[#C8A96E]'} px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:opacity-90 transition">${isPinned ? '取消置頂' : '📌 設為置頂'}</button>`;
 
         const seatingBtn = String(evt.type).includes('聚餐') ? `<button onclick="openSeatingManager('${escapeJsAttr(evt.id)}', '${escapeJsAttr(evt.title)}')" class="w-full bg-[#1B2A4A] text-[#F2DCAB] px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#253860]">🍽️ 進入桌次安排系統</button>` : '';
         const checkinMonitorBtn = !isSurvey ? `<button onclick="openAdminCheckinMonitor('${escapeJsAttr(evt.id)}')" class="w-full bg-[#A8894D] text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#8F733E]">📋 檢視每桌報到狀態／協助報到</button>` : '';
-        const qrBtn = !isSurvey ? `<button onclick="openEventCheckinQrModal('${escapeJsAttr(evt.id)}', '${escapeJsAttr(evt.title)}', '${escapeJsAttr(String(evt.date || '').replace('T', ' ').slice(0, 16))}')" class="w-full bg-[#FAF8F5] text-[#1B2A4A] border border-[#C8A96E] px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#EFE9DF]">📱 產生現場報到 QR 立牌</button>` : '';
-        const resultBtn = `<button onclick="viewEventResults('${escapeJsAttr(evt.id)}', '${escapeJsAttr(String(evt.date).substring(0,4))}', '${escapeJsAttr(evt.title)}', '${escapeJsAttr(evt.type)}')" class="w-full bg-teal-700 text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-teal-800">📊 檢視參與/結果</button>`;
+        const qrStandeeBtn = !isSurvey ? `<button onclick="openEventCheckinQrModal('${escapeJsAttr(evt.id)}', '${escapeJsAttr(evt.title)}', '${escapeJsAttr(String(evt.date || '').replace('T', ' '))}')" class="w-full bg-indigo-700 text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-indigo-800">📱 產生現場報到 QR 立牌</button>` : '';
+        const resultBtn = `<button onclick="viewEventResults('${escapeJsAttr(evt.id)}', '${escapeJsAttr(String(evt.date).substring(0, 4))}', '${escapeJsAttr(evt.title)}', '${escapeJsAttr(evt.type)}')" class="w-full bg-teal-700 text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-teal-800">📊 檢視參與/結果</button>`;
         const actionHtml = `
           <div class="flex gap-2 mt-2">
             ${pinBtnHtml}
@@ -191,7 +214,7 @@ async function loadAdminEvents() {
             <button onclick="deleteEventAction('${escapeJsAttr(evt.id)}', '${escapeJsAttr(evt.title)}')" class="flex-1 bg-red-100 text-red-700 px-3 py-2 rounded-xl text-xs font-bold shadow-sm hover:bg-red-200">🗑️ 刪除</button>
           </div>
         `;
-        
+
         container.innerHTML += `
           <div class="border ${isPinned ? 'border-[#C8A96E]' : 'border-[#E6DDD0]'} p-4 rounded-2xl bg-white mb-3 shadow-sm">
             <div class="font-bold text-[#1B2A4A] text-base flex items-center flex-wrap gap-y-1">${pinBadgeHtml}<span>${escapeHtml(evt.title || '未命名')}</span></div>
@@ -200,7 +223,7 @@ async function loadAdminEvents() {
             ${capInfoHtml}
             ${seatingBtn}
             ${checkinMonitorBtn}
-            ${qrBtn}
+            ${qrStandeeBtn}
             ${resultBtn}
             ${actionHtml}
           </div>`;
@@ -244,6 +267,7 @@ function editEventAction(eventId) {
     if (!evt) return;
 
     window.editingEventId = eventId;
+
     document.getElementById('createEventFormTitle').innerText = `編輯活動修改 (ID: ${eventId.slice(-4)})`;
     const btn = document.getElementById('createEventBtn');
     btn.innerText = "💾 儲存修改";
@@ -257,7 +281,8 @@ function editEventAction(eventId) {
     document.getElementById('evRole').value = evt.targetRoles || '全體';
     toggleRoleInput();
     document.getElementById('evCohort').value = (evt.targetCohorts !== '全部' && evt.targetCohorts !== '不適用') ? (evt.targetCohorts || '') : '';
-    if (document.getElementById('evMaxCapacity')) document.getElementById('evMaxCapacity').value = evt.maxCapacity > 0 ? evt.maxCapacity : '';
+    const capEl = document.getElementById('evMaxCapacity');
+    if (capEl) capEl.value = (evt.maxCapacity && Number(evt.maxCapacity) > 0) ? String(evt.maxCapacity) : '';
     if (document.getElementById('evPinned')) document.getElementById('evPinned').checked = !!evt.isPinned;
     document.getElementById('evContent').value = evt.content || '';
 
@@ -271,16 +296,20 @@ function editEventAction(eventId) {
     const safeType = String(evt.type || '');
     if ((safeType.includes('問卷') || safeType.includes('投票')) && evt.extraData) {
       let options = [];
-      try { 
-        const parsed = JSON.parse(evt.extraData); 
+      try {
+        const parsed = JSON.parse(evt.extraData);
         options = Array.isArray(parsed) ? parsed : [];
       } catch (e) {}
-      options.forEach(opt => { if (typeof opt === 'object') addVotingOptionUI(opt); });
+
+      options.forEach(opt => {
+        if (typeof opt === 'object') addVotingOptionUI(opt);
+      });
     }
 
     document.getElementById('createEventForm').scrollIntoView({ behavior: 'smooth' });
   } catch (e) {
-    alert("載入編輯資料時發生錯誤：" + e.message);
+    console.error('[EditEventError]', e);
+    alert("載入編輯資料失敗，請重新整理後再試");
   }
 }
 
@@ -288,24 +317,25 @@ async function deleteEventAction(eventId, title) {
   if (!confirm(`⚠️ 確定要永久刪除活動「${title}」嗎？\n\n這會將活動從前台撤下，但系統會安全保留報名歷史以防萬一。`)) return;
   document.getElementById('loadingView').classList.remove('hidden');
   try {
-    const response = await fetch(GAS_API_URL, { 
-      method: 'POST', 
+    const payload = { action: 'deleteEvent', eventId: eventId };
+    const response = await fetch(GAS_API_URL, {
+      method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       redirect: 'follow',
-      body: JSON.stringify({ action: 'deleteEvent', eventId: eventId }) 
+      body: JSON.stringify(payload)
     });
     const result = await response.json();
     document.getElementById('loadingView').classList.add('hidden');
     if (result.status === 'success') {
       alert("✅ 已成功刪除活動！");
       loadAdminEvents();
-      if (typeof loadEvents === 'function') loadEvents(); 
+      if (typeof loadEvents === 'function') loadEvents();
     } else {
       alert("❌ 刪除失敗：" + result.message);
     }
-  } catch (e) { 
-    document.getElementById('loadingView').classList.add('hidden'); 
-    alert("❌ 連線錯誤"); 
+  } catch (e) {
+    document.getElementById('loadingView').classList.add('hidden');
+    alert("❌ 連線錯誤");
   }
 }
 
@@ -321,24 +351,26 @@ async function viewEventResults(eventId, year, title, type) {
     if (result.status === 'success') {
       if (result.total === 0) { content.innerHTML = '<p class="text-center text-gray-500 py-4">目前尚無任何紀錄</p>'; return; }
       content.innerHTML = `<p class="text-sm font-bold text-gray-700 mb-4 bg-gray-100 p-2 rounded">總計參與/作答數：${result.total} 筆</p>`;
-      
-      let sortedData = Object.entries(result.data).sort((a,b) => b[1] - a[1]);
+
+      let sortedData = Object.entries(result.data).sort((a, b) => b[1] - a[1]);
       let currentQuestion = "";
       const safeType = String(type || '');
 
       sortedData.forEach(item => {
         const fullStr = String(item[0]);
         const count = item[1];
-        
+
         if (safeType.includes('問卷') || safeType.includes('投票')) {
           let match = fullStr.match(/^\[(.*?)\]\s*(.*)$/);
           if (match) {
             let qTitle = match[1];
             let ansStr = match[2];
+
             if (qTitle !== currentQuestion) {
               content.innerHTML += `<div class="mt-4 mb-2 p-2 bg-purple-100 rounded-lg text-sm text-purple-900 font-black border border-purple-200">📌 Q: ${escapeHtml(qTitle)}</div>`;
               currentQuestion = qTitle;
             }
+
             if (!ansStr.match(/^[A-Z]\./)) {
               content.innerHTML += `<div class="mb-2 p-2 bg-purple-50 rounded text-sm text-gray-800 font-bold whitespace-pre-wrap ml-2 border-l-4 border-purple-400">${escapeHtml(ansStr)} <span class="text-blue-700 text-xs">(${count}人)</span></div>`;
             } else {
