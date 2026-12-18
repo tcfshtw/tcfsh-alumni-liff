@@ -4,7 +4,8 @@ function isCurrentUserStaffOrAdmin() {
   const role = window.currentUserProfile && window.currentUserProfile.role
     ? String(window.currentUserProfile.role).trim()
     : '';
-  if (role.includes('幹部')) return true;
+  const staffRoles = ['執行長', '策略長', '總幹事', '副總幹事', '幹部', '幹部(管理員)'];
+  if (staffRoles.some(k => role.includes(k))) return true;
   const adminBtn = document.getElementById('adminEntryBtn');
   if (adminBtn && !adminBtn.classList.contains('hidden')) return true;
   return false;
@@ -72,7 +73,6 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
   const myRole = window.currentUserProfile && window.currentUserProfile.role ? String(window.currentUserProfile.role).trim() : '一般會員(校友)';
 
-  // 未建檔貴賓：顯示迎賓引導卡（可查桌次、洽櫃台報到、或前往會員首頁建檔）
   if (!myName) {
     boxEl.innerHTML = `
       <div class="rounded-2xl bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#15213B] p-5 text-white shadow-[0_12px_30px_-10px_rgba(27,42,74,0.45)] border border-[#C8A96E]/40 space-y-3.5">
@@ -317,7 +317,6 @@ async function initCheckinTab(forceReload = false) {
 
   selectEl.innerHTML = checkinEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split('T')[0])})</option>`).join('');
 
-  // 若透過現場報到 QR 掃碼進入，自動鎖定指定活動場次
   if (window.__initialCheckinEventId) {
     const targetId = String(window.__initialCheckinEventId).trim();
     const exists = checkinEvents.some(e => String(e.id) === targetId);
