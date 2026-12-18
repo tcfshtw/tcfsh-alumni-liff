@@ -1,4 +1,4 @@
-// 檔案：js/event/event_detail.js (活動列表、資格判斷、詳情視窗、名額與候補、報名與問卷送出)
+// 檔案：js/event/event_detail.js (活動列表、嚴格校友會身分驗證、詳情視窗、名額與候補、報名與問卷送出)
 
 function isEventDeadlinePassed(deadlineStr) {
   if (!deadlineStr) return false;
@@ -11,12 +11,24 @@ function isEventDeadlinePassed(deadlineStr) {
   return nowStr > targetStr;
 }
 
+// 🛡️ 嚴格判斷是否為「校友會成員」（理監事、顧問、幹部等；一般會員(校友)不算）
+function isAlumniAssociationMember(role) {
+  const r = String(role || '').trim();
+  if (!r || r.includes('一般會員') || r === '校友' || r === '貴賓') return false;
+  const validKeywords = [
+    '理事長', '副理事長', '榮譽理事長', '友會理事長',
+    '常務理事', '常務監事', '理事', '監事',
+    '顧問', '校長', '會長', '幹部'
+  ];
+  return validKeywords.some(k => r.includes(k));
+}
+
 function checkEligibility(targetRole, targetCohortStr) {
   if (!window.currentUserProfile) return false;
-  const myRole = window.currentUserProfile.role;
-  const myCohortStr = window.currentUserProfile.cohort;
-  if (targetRole === '全體') return true;
-  if (targetRole === '校友會成員') return (myRole !== '一般會員(校友)' && myCohortStr !== '**');
+  const myRole = String(window.currentUserProfile.role || '').trim();
+  const myCohortStr = String(window.currentUserProfile.cohort || '').trim();
+  if (!targetRole || targetRole === '全體') return true;
+  if (targetRole === '校友會成員') return isAlumniAssociationMember(myRole);
   if (targetRole === '限定屆數') {
     if (!targetCohortStr || targetCohortStr === "全部" || targetCohortStr === "不適用") return true;
     if (String(targetCohortStr).includes('-')) {
@@ -26,7 +38,7 @@ function checkEligibility(targetRole, targetCohortStr) {
       const myC = parseInt(myCohortStr, 10);
       if (!isNaN(min) && !isNaN(max) && !isNaN(myC)) return myC >= min && myC <= max;
     }
-    return String(targetCohortStr).includes(String(myCohortStr));
+    return String(targetCohortStr).includes(myCohortStr);
   }
   return false;
 }
@@ -317,12 +329,13 @@ function openEventDetail(eventId, isEligible) {
     const btn = document.getElementById('registerEvtBtn');
     const isPassed = isEventDeadlinePassed(evt.deadline);
     const userRegStatus = String(evt.userRegStatus || '');
+    const actualEligible = checkEligibility(evt.targetRoles, evt.targetCohorts);
 
     if (isPassed) {
       btn.disabled = true;
       btn.className = "w-full bg-[#9F3A38]/40 text-white/80 font-bold py-4 rounded-2xl cursor-not-allowed";
       btn.innerText = "已超過截止日期";
-    } else if (isEligible) {
+    } else if (actualEligible) {
       btn.disabled = false;
       if (evt.userParticipated) {
         btn.className = "w-full bg-gradient-to-r from-[#1B2A4A] to-[#273B66] hover:brightness-110 text-[#F2DCAB] font-black py-4 rounded-2xl shadow-lg transition active:scale-[0.98] tracking-widest";
