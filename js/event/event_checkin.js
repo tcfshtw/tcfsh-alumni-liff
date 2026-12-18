@@ -1,5 +1,14 @@
-// 檔案：js/event/event_checkin.js
-// 說明：席次解析、VIP 報到卡、未建檔貴賓引導卡、本人自助報到／取消報到與掃碼直達場次
+// 檔案：js/event/event_checkin.js (前台自助報到、未排桌非幹部防呆、掃碼直達場次、未建檔貴賓導引與唯讀席次檢索)
+
+function isCurrentUserStaffOrAdmin() {
+  const role = window.currentUserProfile && window.currentUserProfile.role
+    ? String(window.currentUserProfile.role).trim()
+    : '';
+  if (role.includes('幹部')) return true;
+  const adminBtn = document.getElementById('adminEntryBtn');
+  if (adminBtn && !adminBtn.classList.contains('hidden')) return true;
+  return false;
+}
 
 function extractSeatingEntries(extraData) {
   let entries = [];
@@ -25,6 +34,10 @@ function extractSeatingEntries(extraData) {
   return entries;
 }
 
+function normalizeFrontendCheckinName(raw) {
+  return String(raw || '').split(' (')[0].split('(')[0].split('（')[0].trim();
+}
+
 function renderMySeatCard(boxEl, entries) {
   if (!boxEl) return;
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
@@ -34,7 +47,7 @@ function renderMySeatCard(boxEl, entries) {
     return;
   }
 
-  const matched = entries.filter(e => e.name.includes(myName) || myName.includes(e.name));
+  const matched = entries.filter(e => normalizeFrontendCheckinName(e.name) === myName || e.name.includes(myName));
   if (matched.length > 0) {
     const seatsHtml = matched.map(m => `
       <div class="flex items-center justify-between bg-[#FAF8F5] px-3.5 py-2.5 rounded-xl border border-[#E6DDD0] mt-2">
@@ -53,28 +66,28 @@ function renderMySeatCard(boxEl, entries) {
   }
 }
 
+// 🌟 個人專屬 VIP 報到卡（未排桌或資格不符之非幹部不可自行報到，須由現場幹部處理）
 function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   if (!boxEl || !evt) return;
   const myName = window.currentUserProfile && window.currentUserProfile.name ? String(window.currentUserProfile.name).trim() : '';
-  const myRole = window.currentUserProfile && window.currentUserProfile.role ? String(window.currentUserProfile.role).trim() : '校友貴賓';
+  const myRole = window.currentUserProfile && window.currentUserProfile.role ? String(window.currentUserProfile.role).trim() : '一般會員(校友)';
 
-  // 🌟 尚未建立官方 LINE 會員資料的貴賓：引導查詢桌次並由櫃台協助報到，同時邀請建檔
+  // 未建檔貴賓：顯示迎賓引導卡（可查桌次、洽櫃台報到、或前往會員首頁建檔）
   if (!myName) {
     boxEl.innerHTML = `
-      <div class="rounded-2xl bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#15213B] p-5 text-white shadow-md border border-[#C8A96E]/40 space-y-3">
+      <div class="rounded-2xl bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#15213B] p-5 text-white shadow-[0_12px_30px_-10px_rgba(27,42,74,0.45)] border border-[#C8A96E]/40 space-y-3.5">
         <div class="flex items-center justify-between">
-          <span class="text-[10px] font-bold tracking-[0.22em] text-[#DFC38C] uppercase">GUEST WELCOME</span>
-          <span class="text-[11px] font-bold text-[#F2DCAB] bg-white/10 border border-[#DFC38C]/30 px-2.5 py-0.5 rounded-full">貴賓報到指引</span>
+          <span class="text-[10px] font-bold tracking-[0.22em] text-[#DFC38C] uppercase">WELCOME GUEST</span>
+          <span class="text-[11px] font-bold text-[#E8D7B3] bg-white/10 border border-[#DFC38C]/30 px-2.5 py-0.5 rounded-full">貴賓歡迎蒞臨</span>
         </div>
-        <p class="text-sm font-bold leading-relaxed text-white/95">
-          歡迎蒞臨「${escapeHtml(evt.title || '本場活動')}」！您尚未於本系統建立校友資料：
-        </p>
-        <div class="bg-white/10 rounded-xl p-3 text-xs text-white/90 space-y-1.5 leading-relaxed">
-          <p>① ${hasSeating ? '請直接在下方「席次快速檢索」輸入姓名查詢您的桌次，並由現場櫃台工作人員協助完成報到。' : '請直接至現場報到櫃台，由工作人員為您協助完成報到。'}</p>
-          <p>② 歡迎點選下方按鈕建立校友資料，完成後即可一鍵自助報到！</p>
+        <div>
+          <p class="text-base font-black text-white mb-1">尚未查到您的校友會建檔資料</p>
+          <p class="text-xs text-white/80 leading-relaxed">
+            ${hasSeating ? '您可直接使用下方「席次快速檢索」輸入姓名查詢桌次，並請洽現場報到櫃台由幹部為您完成報到。' : '請洽現場報到櫃台由幹部為您完成報到。'}
+          </p>
         </div>
-        <button type="button" onclick="switchTab('profile')" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] to-[#C8A662] text-[#1B2A4A] font-black text-xs tracking-[0.14em] shadow hover:brightness-105 active:scale-[0.98] transition">
-          前往建立校友資料（會員首頁）
+        <button type="button" onclick="switchTab('profile')" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-xs tracking-wider shadow hover:brightness-105 active:scale-[0.98] transition">
+          校友請點此先建立基本資料（下次即可一鍵自助報到）
         </button>
       </div>
     `;
@@ -82,32 +95,55 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
     return;
   }
 
-  const matched = hasSeating ? entries.filter(e => e.name.includes(myName) || myName.includes(e.name)) : [];
+  const matched = hasSeating
+    ? entries.filter(e => normalizeFrontendCheckinName(e.name) === myName)
+    : [];
   const seatInfo = matched.length > 0 ? matched[0] : null;
   const displayGuestName = seatInfo ? seatInfo.name : myName;
 
-  const rightLabel = hasSeating ? '專屬席次' : '活動類型';
-  const rightValue = hasSeating
-    ? (seatInfo ? `${seatInfo.tableName}・第 ${seatInfo.seatNum} 席` : '現場彈性席位')
-    : (evt.type || '一般活動');
-
+  const isStaffOrAdmin = isCurrentUserStaffOrAdmin();
+  const isEligible = typeof checkEligibility === 'function'
+    ? checkEligibility(evt.targetRoles, evt.targetCohorts)
+    : true;
   const isChecked = !!evt.userCheckedIn;
   const timeLabel = evt.checkinTime ? evt.checkinTime.slice(-5) : '';
 
-  const actionAreaHtml = isChecked
-    ? `<div class="space-y-2.5">
-         <div class="w-full py-3.5 px-4 rounded-xl bg-[#C8A96E]/20 border border-[#DFC38C]/50 text-[#F3E1B8] font-bold text-sm flex items-center justify-center gap-2 tracking-wider">
-           <svg class="w-4 h-4 text-[#DFC38C]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-           <span>已完成報到${timeLabel ? `（${escapeHtml(timeLabel)}）` : ''}</span>
-         </div>
-         <button type="button" onclick="undoSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', this)" class="w-full text-center text-[11px] text-white/60 hover:text-[#DFC38C] underline py-1 transition">
-           誤觸報到？點此取消並還原狀態
-         </button>
-       </div>`
-    : `<button type="button" id="vipSelfCheckinBtn" onclick="submitSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', '${escapeHtml(seatInfo ? seatInfo.tableName : '')}', '${seatInfo ? seatInfo.seatNum : ''}', this)" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-sm tracking-[0.14em] shadow-lg hover:brightness-105 active:scale-[0.98] transition flex items-center justify-center gap-2">
-         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-         <span>立即確認報到</span>
-       </button>`;
+  const rightLabel = hasSeating ? '專屬席次' : '活動類型';
+  const rightValue = hasSeating
+    ? (seatInfo ? `${seatInfo.tableName}・第 ${seatInfo.seatNum} 席` : '尚未排定桌次')
+    : (evt.type || '一般活動');
+
+  let actionAreaHtml = '';
+  if (isChecked) {
+    actionAreaHtml = `
+      <div class="space-y-2.5">
+        <div class="w-full py-3.5 px-4 rounded-xl bg-[#C8A96E]/20 border border-[#DFC38C]/50 text-[#F3E1B8] font-bold text-sm flex items-center justify-center gap-2 tracking-wider">
+          <svg class="w-4 h-4 text-[#DFC38C]" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+          <span>已完成報到${timeLabel ? `（${escapeHtml(timeLabel)}）` : ''}</span>
+        </div>
+        <button type="button" onclick="undoSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', this)" class="w-full text-center text-[11px] text-white/60 hover:text-[#DFC38C] underline py-1 transition">
+          誤觸報到？點此取消並還原狀態
+        </button>
+      </div>`;
+  } else if (hasSeating && !seatInfo && !isStaffOrAdmin) {
+    actionAreaHtml = `
+      <div class="w-full py-3.5 px-4 rounded-xl bg-amber-500/15 border border-amber-300/40 text-[#F8E7C1] text-xs leading-relaxed text-center">
+        <p class="font-black text-sm text-[#F2DCAB] mb-1">尚未排定本場桌次</p>
+        <p class="text-white/85">非幹部不可自行報到，請洽現場報到櫃台由幹部協助安排座位與完成報到。</p>
+      </div>`;
+  } else if (!seatInfo && !isEligible && !isStaffOrAdmin) {
+    actionAreaHtml = `
+      <div class="w-full py-3.5 px-4 rounded-xl bg-white/10 border border-white/20 text-white/90 text-xs leading-relaxed text-center">
+        <p class="font-black text-sm text-[#F2DCAB] mb-1">本場限定「${escapeHtml(evt.targetRoles || '特定身分')}」參與</p>
+        <p class="text-white/80">如需現場確認資格與報到，請洽報到櫃台幹部協助。</p>
+      </div>`;
+  } else {
+    actionAreaHtml = `
+      <button type="button" id="vipSelfCheckinBtn" onclick="submitSelfCheckinAction('${escapeHtml(evt.id)}', '${escapeHtml(displayGuestName)}', '${escapeHtml(seatInfo ? seatInfo.tableName : '')}', '${seatInfo ? seatInfo.seatNum : ''}', this)" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-[#D4B475] via-[#E5C98E] to-[#C8A662] text-[#1B2A4A] font-black text-sm tracking-[0.14em] shadow-lg hover:brightness-105 active:scale-[0.98] transition flex items-center justify-center gap-2">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        <span>立即完成報到</span>
+      </button>`;
+  }
 
   boxEl.innerHTML = `
     <div class="relative rounded-2xl bg-gradient-to-br from-[#1B2A4A] via-[#213359] to-[#15213B] p-5 text-white shadow-[0_12px_30px_-10px_rgba(27,42,74,0.45)] border border-[#C8A96E]/40 overflow-hidden">
@@ -132,6 +168,7 @@ function renderCheckinVipCard(boxEl, evt, entries, hasSeating) {
   boxEl.classList.remove('hidden');
 }
 
+// 🌟 前台搜尋僅供校友查詢座位（唯讀，無代報到按鈕，避免訪客誤觸）
 function renderSeatSearchResults(containerEl, entries, keyword) {
   if (!containerEl) return;
   const q = keyword ? keyword.trim().toLowerCase() : '';
@@ -153,6 +190,7 @@ function renderSeatSearchResults(containerEl, entries, keyword) {
   `).join('');
 }
 
+// 🌟 執行本人自助報到
 async function submitSelfCheckinAction(eventId, guestName, tableName, seatNum, btnEl) {
   if (!eventId) return;
   const origHtml = btnEl ? btnEl.innerHTML : '';
@@ -196,6 +234,7 @@ async function submitSelfCheckinAction(eventId, guestName, tableName, seatNum, b
   }
 }
 
+// 🌟 本人誤觸取消報到
 async function undoSelfCheckinAction(eventId, guestName, btnEl) {
   if (!eventId) return;
   if (!confirm(`確定要取消「${guestName}」的報到狀態並還原為未報到嗎？`)) return;
@@ -276,11 +315,13 @@ async function initCheckinTab(forceReload = false) {
     return;
   }
 
-  selectEl.innerHTML = checkinEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split(/[T\s]/)[0])})</option>`).join('');
+  selectEl.innerHTML = checkinEvents.map(e => `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)} (${escapeHtml(String(e.date || '').split('T')[0])})</option>`).join('');
 
-  // 🌟 若由現場 QR Code 掃碼進入，自動預選對應活動場次
-  if (window.__initialCheckinEventId && checkinEvents.some(e => e.id === window.__initialCheckinEventId)) {
-    selectEl.value = window.__initialCheckinEventId;
+  // 若透過現場報到 QR 掃碼進入，自動鎖定指定活動場次
+  if (window.__initialCheckinEventId) {
+    const targetId = String(window.__initialCheckinEventId).trim();
+    const exists = checkinEvents.some(e => String(e.id) === targetId);
+    if (exists) selectEl.value = targetId;
     window.__initialCheckinEventId = '';
   }
 
