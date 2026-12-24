@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>臺中一中校友總會｜80×80mm 智慧熱感貼紙列印中心</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    :root {
+      --sticker-font-serif: "DFKai-SB", "BiauKai", "標楷體", "PMingLiU", "新細明體", serif;
+      --sticker-font-sans: "Microsoft JhengHei", "微軟正黑體", "PingFang TC", "Noto Sans TC", sans-serif;
+    }
+
+    body {
+      font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+
+    /* 螢幕端 80×80mm 等比例即時預覽卡片 */
+    .sticker-preview-box {
+      width: 280px;
+      height: 280px;
+      background: #ffffff;
+      border: 1.5px dashed #94a3b8;
+      border-radius: 8px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+      padding: 12px 10px;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
+      overflow: hidden;
+      color: #000000;
+      user-select: none;
+    }
+
+    .sticker-font-serif { font-family: var(--sticker-font-serif); }
+    .sticker-font-sans { font-family: var(--sticker-font-sans); }
+
+    .sticker-line {
+      width: 100%;
+      line-height: 1.15;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: clip;
+    }
+
+    .sticker-line-company {
+      white-space: normal;
+      line-height: 1.18;
+      word-break: keep-all;
+    }
+
+    /* 列印專用容器（平時隱藏） */
+    #printSheetArea {
+      display: none;
+    }
+
+    /* Xprinter XP-320B 80×80mm 1列 熱感貼紙精準列印規範 */
+    @page {
+      size: 80mm 80mm;
+      margin: 0;
+    }
+
+    @media print {
+      html, body {
+        width: 80mm;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      .no-print {
+        display: none !important;
+      }
+
+      #printSheetArea {
+        display: block !important;
+        width: 80mm;
+        margin: 0;
+        padding: 0;
+      }
+
+      .thermal-sticker-page {
+        width: 80mm;
+        height: 80mm;
+        padding: 3.5mm 3mm;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        text-align: center;
+        overflow: hidden;
+        color: #000000 !important;
+        background: #ffffff !important;
+        page-break-after: always;
+        break-after: page;
+      }
+
+      .thermal-sticker-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+
+      .thermal-line {
+        width: 100%;
+        line-height: 1.14;
+        color: #000000 !important;
+        white-space: nowrap;
+      }
+
+      .thermal-line-company {
+        white-space: normal;
+        line-height: 1.16;
+        word-break: keep-all;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen">
+
+  <!-- 1. 登入驗證遮罩（電腦版管理員通行碼 / 手機平板 LINE 自動登入） -->
+  <div id="labelAuthGate" class="no-print fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-5">
+      <div class="text-center space-y-1">
+        <div class="text-3xl">🏷️</div>
+        <h1 class="text-xl font-bold text-slate-800">80×80mm 智慧熱感貼紙列印中心</h1>
+        <p class="text-sm text-slate-500">臺中一中校友總會・排桌連動編輯與一鍵列印</p>
+      </div>
+
+      <div id="authCheckingBox" class="py-4 text-center text-sm text-blue-700 font-medium">
+        正在驗證管理員身份，請稍候…
+      </div>
+
+      <div id="passcodeLoginBox" class="hidden space-y-4">
+        <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-800 leading-relaxed">
+          電腦端（Chrome / Edge）無須登入 LINE，請輸入管理員通行碼即可載入活動名單並直接連線 Xprinter 列印。
+        </div>
+        <div>
+          <label for="labelPasscodeInput" class="block text-sm font-semibold text-slate-700 mb-1">管理員通行碼</label>
+          <input id="labelPasscodeInput" type="password" autocomplete="off"
+            placeholder="請輸入後台管理員通行碼"
+            onkeydown="if(event.key==='Enter') submitLabelPasscode()"
+            class="w-full px-3.5 py-2.5 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none text-base" />
+        </div>
+        <p id="passcodeErrorMsg" class="hidden text-xs text-red-600 font-medium"></p>
+        <button id="passcodeSubmitBtn" onclick="submitLabelPasscode()"
+          class="w-full py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl shadow transition">
+          驗證並進入列印中心
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 主作業介面（螢幕顯示，列印時自動隱藏） -->
+  <div id="labelStudioMain" class="no-print hidden max-w-7xl mx-auto px-3 sm:px-6 py-4 space-y-4">
+
+    <!-- 頂部功能列 -->
+    <header class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <a href="index.html" class="px-3 py-1.5 text-sm bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-medium transition">
+          ← 返回系統
+        </a>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-800">🏷️ 80×80mm 智慧熱感貼紙列印中心</h1>
+          <p id="labelCloudStatus" class="text-xs text-slate-500">尚未選擇活動</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="labelEventSelect" onchange="onLabelEventChange()"
+          class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white min-w-[220px] max-w-xs font-medium text-slate-800">
+          <option value="">— 請選擇已排桌活動 —</option>
+        </select>
+
+        <select id="labelFontSelect" onchange="onGlobalFontChange()"
+          class="px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white font-medium text-slate-700">
+          <option value="serif">字體：標楷體 / 明體（預設）</option>
+          <option value="sans">字體：微軟正黑體</option>
+        </select>
+
+        <button onclick="saveLabelsToCloud()" id="saveCloudBtn"
+          class="px-3.5 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition">
+          ☁️ 儲存雲端微調
+        </button>
+
+        <button onclick="printSelectedLabels()" id="printSelectedBtn"
+          class="px-4 py-2 text-sm bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-xl shadow-sm transition">
+          🖨️ 列印已勾選 (<span id="selectedCountBadge">0</span>)
+        </button>
+      </div>
+    </header>
+
+    <!-- 篩選、批次操作與列印提示列 -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-3.5 space-y-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="labelTableFilter" onchange="renderLabelCards()"
+          class="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white text-slate-700">
+          <option value="ALL">全部桌次</option>
+        </select>
+
+        <input id="labelSearchInput" type="text" oninput="renderLabelCards()"
+          placeholder="搜尋姓名、職稱、屆數、公司或桌次…"
+          class="flex-1 min-w-[180px] px-3 py-1.5 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none" />
+
+        <button onclick="toggleSelectVisible(true)"
+          class="px-3 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+          全選目前列表
+        </button>
+        <button onclick="toggleSelectVisible(false)"
+          class="px-3 py-1.5 text-xs bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-lg">
+          取消全選
+        </button>
+        <button onclick="addCustomWalkinLabel()"
+          class="px-3 py-1.5 text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold rounded-lg">
+          ＋ 新增臨時貴賓貼紙
+        </button>
+        <button onclick="reloadFromSeating()"
+          class="px-3 py-1.5 text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold rounded-lg">
+          🔄 重新同步排桌
+        </button>
+      </div>
+
+      <div class="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+        <span>
+          <strong>列印小提醒（Xprinter XP-320B）：</strong>列印視窗請設定紙張 <strong>80×80mm</strong>、邊界 <strong>無</strong>、縮放 <strong>預設 (100%)</strong>、取消勾選「頁首與頁尾」。
+        </span>
+        <span class="text-amber-700">
+          💡 公司職銜輸入 <code class="bg-amber-100 px-1 rounded">/</code> 可手動換行；空白欄位將自動隱藏並垂直置中。
+        </span>
+      </div>
+    </section>
+
+    <!-- 貼紙編輯與即時預覽清單 -->
+    <main id="labelCardsContainer" class="grid grid-cols-1 xl:grid-cols-2 gap-4 pb-10">
+      <div class="col-span-full bg-white rounded-2xl border border-slate-200 p-10 text-center text-slate-400">
+        請由上方下拉選單選擇活動以載入排桌貼紙名單
+      </div>
+    </main>
+  </div>
+
+  <!-- 3. 列印輸出專用區（僅於 @media print 顯示，每張嚴格對應 80×80mm） -->
+  <div id="printSheetArea" aria-hidden="true"></div>
+
+  <script src="js/core/config.js"></script>
+  <script src="js/admin/admin_labels.js"></script>
+</body>
+</html>
