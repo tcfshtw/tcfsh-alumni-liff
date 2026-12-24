@@ -1,4 +1,4 @@
-// 檔案：js/admin/admin.js (核心管理模組：20項職務含特別顧問與自動管理員提示、會員查詢、活動管理/置頂/QR立牌/編輯/刪除與問卷統計)
+// 檔案：js/admin/admin.js (核心管理模組：20項職務、活動管理、貼紙列印中心入口、QR立牌與問卷統計)
 
 const ALL_ROLE_LIST = [
   '一般會員(校友)', '理事長', '副理事長', '榮譽理事長', '友會理事長',
@@ -10,6 +10,16 @@ const ALL_ROLE_LIST = [
 ];
 
 const AUTO_ADMIN_ROLES = ['理事長', '執行長', '策略長', '總幹事', '副總幹事', '幹部'];
+
+function openLabelStudio(eventId) {
+  const qs = eventId ? `?eventId=${encodeURIComponent(eventId)}` : '';
+  window.location.href = `labels.html${qs}`;
+}
+
+function openLabelStudioFromSeating() {
+  const evtId = (typeof currentSeatingEventId !== 'undefined' && currentSeatingEventId) ? currentSeatingEventId : '';
+  openLabelStudio(evtId);
+}
 
 function getAdminTokenSafe() {
   try {
@@ -54,13 +64,11 @@ function formatDateForInput(rawVal) {
   return str.replace(/\//g, '-').replace(' ', 'T').slice(0, 16);
 }
 
-// 內聯屬性安全跳脫（避免名稱含單引號或反斜線破壞 onclick）
 function escapeJsAttr(str) {
   if (str === null || str === undefined) return '';
   return escapeHtml(String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
 }
 
-// 自動為後台「依屆次查詢」下拉選單補上畢業年份
 let isSyncingSearchCohortLabels = false;
 function syncSearchCohortLabels() {
   if (isSyncingSearchCohortLabels) return;
@@ -280,6 +288,9 @@ async function loadAdminEvents() {
         const seatingBtn = String(evt.type || '').includes('聚餐')
           ? `<button onclick="openSeatingManager('${escapeJsAttr(evt.id)}', '${escapeJsAttr(evt.title)}')" class="w-full bg-[#1B2A4A] text-[#F2DCAB] px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#253860]">🍽️ 進入桌次安排系統</button>`
           : '';
+        const labelBtn = !isSurvey
+          ? `<button onclick="openLabelStudio('${escapeJsAttr(evt.id)}')" class="w-full bg-purple-700 text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-purple-800">🏷️ 80×80mm 貼紙列印中心</button>`
+          : '';
         const checkinMonitorBtn = !isSurvey
           ? `<button onclick="openAdminCheckinMonitor('${escapeJsAttr(evt.id)}')" class="w-full bg-[#A8894D] text-white px-3 py-2.5 rounded-xl text-sm font-bold shadow-sm mt-2 hover:bg-[#8F733E]">📋 檢視每桌報到狀態／現場調度</button>`
           : '';
@@ -300,6 +311,7 @@ async function loadAdminEvents() {
             <div class="text-xs text-[#8C7E6A] mt-1">📅 ${escapeHtml(String(evt.date || '').replace('T', ' '))} | 📍 ${escapeHtml(evt.location || '無')}</div>
             <div class="text-xs text-[#8C7E6A] mt-1">🏷️ ${escapeHtml(evt.type || '活動')} | 👥 ${escapeHtml(displayTargetRole)}</div>
             ${seatingBtn}
+            ${labelBtn}
             ${checkinMonitorBtn}
             ${qrBtn}
             ${resultBtn}
